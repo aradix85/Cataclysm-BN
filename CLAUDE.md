@@ -13,7 +13,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 # RULES FOR THE CODE
 
-- **Close to the game.** Use its screens, keys, words, lists and functions. Ask it; do not work it out again. Something of our own only where the game has nothing.
+- **Close to the game.** Use what the game offers wherever it can: its screens, keys, words, lists and functions. Ask it; do not work it out again. Something of our own only where the game has nothing.
 - **As general as possible.** One rule at the place every case passes through. An exception per screen means that the rule is wrong.
 - **Modular**: one subject per file. **Driven by data**: which hook goes to which module, distances, limits and words are tables.
 - **Lean**: KISS, DRY, YAGNI. Nothing for later, nothing for show, no safety nets, no comment that repeats the code. It fails hard at the place of the fault. Only at the border with the game a fault in our Lua is reported instead of taking the game down.
@@ -51,7 +51,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 # FIXED
 
-- Merge stable releases of upstream only, about four a year; never `main`. One branch of our own, `main`.
+- Follow upstream's `main` to its latest commit: merge it at the start of every working session. One branch of our own, `main`.
 - NVDA only. The game runs in NVDA's sleep mode, where a key does not stop speech and NVDA's repeat does not work.
 - The tiles build, with text display as setting. Speech from the first screen, so the layer is not a mod.
 - Keys: F9 and F11 are ours, F12 is the game's, the rest of the F-row is free. No Alt plus letter, no numpad. A new key only for what is pressed constantly; everything else is reached through the action menu.
@@ -63,9 +63,9 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 In this order. A step is done when the session has done its milestone through the bridge, with our mod list and with the heavy one (see Testing). Look up in both other forks how they solved the same screen before writing it.
 
-**1. The seam and the bridge.** On through an environment variable, with a user folder of its own. Keys in from a folder, answers out with a number, the screen as text on request. First find out whether the game runs without a window (`SDL_VIDEO_DRIVER=offscreen`; the test binary does), so that it never takes the owner's focus. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
+**1. The seam and the bridge.** Upstream's branch `feat/mcp-tools` (scarf005, on `feat/engine-client`, still since 10 November 2026) is the bridge to copy: an MCP server on stdio with `bn.observe` (the screen as rows, with colours), `bn.press` (keys, answered with the screen at the next input boundary) and `bn.actions` (the bindings of the screen on top, with an `input_id` that refuses a stale key). It stands on a split of engine and client of 43,000 lines that clashes with `main` in 62 files, so build those three tools, with the same names and shapes, in files of our own on the seam and `terminal_framebuffer`. On only through an environment variable, with a user folder of its own. The game starts without a window with `SDL_VIDEO_DRIVER=offscreen` and a `--userdir` of its own, so it never takes the owner's focus; whether keys and the text screen work that way is still to be measured. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
 
-**2. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once. *Milestone: ten rows down in one second, and only the tenth is heard.*
+**2. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once. Stopping speech that is still running matters little to the owner; it needs no measuring of its own. *Milestone: what one key causes is heard as one utterance, and the repeat key says it again.*
 
 **3. The general rule.** Measure it on five screens that are silent now: options, traits while making a character, crafting, the character sheet, work on a vehicle. In eleven of seventeen screens checked in the source the selected row has a marked background; `mutation_ui`, `npctalk`, `armor_layers`, `messages`, `scores_ui` and `computer_session` mark it otherwise or have no selection: find out how. Then hold every existing module against it and remove what it makes superfluous. *Milestone: every screen the coverage script names answers each key.*
 
@@ -76,36 +76,37 @@ In this order. A step is done when the session has done its milestone through th
 - Furniture in the F9 list, once per kind, the nearest.
 - The game already walks to a chosen square (T, at the look cursor and in the list of things in view), to remembered stairs, and through closed doors. Say that the key exists; build nothing beside it.
 
-**5. Typing.** One firing point in `string_input_popup`. First find out whether NVDA still says typed letters in sleep mode. *Milestone: a filter, a search term and a name, every letter heard, also a deleted one.*
+**5. Typing.** One firing point in `string_input_popup`. First find out whether NVDA still says typed letters in sleep mode. Weigh shipping `CLEAR_NUMERIC_INPUT` on: a number field in the options then opens empty. *Milestone: a filter, a search term and a name, every letter heard, also a deleted one.*
 
 **6. World and character.** *Milestone: a chosen world and a chosen character on a fresh install.* From here on the general rule does the reading; go through the screens with the bridge and add only what is missing. Known from players of the other fork: chosen or not comes before the description; rolling again reads the new character; a profession says its skills and things; the summary can be walked through. Scenarios can be asked for in Lua.
 
-**7. The body.** *Milestone: bleeding, hunger, cold and load are known in time.* The character sheet, and one command that names only what is wrong and whether an enemy sees her. It also answers during a long activity.
+**7. The body.** *Milestone: bleeding, hunger, cold and load are known in time.* The character sheet, and one command that names only what is wrong and whether an enemy sees her. It also answers during a long activity. The time of day without a watch is `sundial::text`, which the side panel shows.
 
 **8. Fighting at range.** *Milestone: target, shot, result.* Context `TARGET` in `src/ranged.cpp`. Set `RETARGET_MODE` to `CLOSEST` in the settings we ship.
 
 **9. People.** *Milestone: a conversation, a trade, a mission.* Conversations have hooks of upstream's.
 
-**10. Making.** *Milestone: something crafted, built, and put on a vehicle.* Lua has constructions, their requirements and a hook on completion. For vehicles ask "what can I add, and where", not "what fits here"; `requirement_data:list_missing` says why not.
+**10. Making.** *Milestone: something crafted, built, and put on a vehicle.* Lua has constructions, their requirements, and hooks on completion and on failure (`on_construction_complete`, `on_construction_fail`). For vehicles ask "what can I add, and where", not "what fits here"; `requirement_data:list_missing` says why not.
 
-**11. Driving.** *Milestone: a car driven to a place on the map without a collision.* Automatic driving exists. By hand: speed, heading, the first obstacle on the path.
+**11. Driving.** *Milestone: a car driven to a place on the map without a collision.* Automatic driving exists, across levels too (`src/vehicle/vehicle_autodrive.cpp`). By hand: speed, heading, the first obstacle on the path.
 
-**12. The rest**, in the order the bridge meets it: bionics, mutations, spells, martial arts, perks, reading, computers, death, scores, the managers for safe mode and pick-up, the tutorial.
+**12. The rest**, in the order the bridge meets it: bionics, mutations, spells, martial arts, perks, reading (maps found as items too), computers, death, scores, the managers for safe mode and pick-up, the tutorial.
 
 **13. Release.** What it does and does not do, the keys, the mods that are on, the credits, that it is a changed program.
 
-**14. A reason to have a base.** One follower, one errand, a return that changes what the player can do. The design is in `git show 29192b0c2f:docs/bn-access-brief.md`, phase 10.
+**14. A reason to have a base.** One follower, one errand, a return that changes what the player can do. A follower finishes a job, such as pulping a corpse, before walking back. The design is in `git show 29192b0c2f:docs/bn-access-brief.md`, phase 10.
 
-# AFTER A RELEASE OF UPSTREAM
+# AFTER A MERGE OF UPSTREAM
 
-1. Look at [bn-client-egui](https://github.com/cataclysmbn/bn-client-egui) and the branch `feat/engine-client`: a separate client by upstream's scarf005, meant for screen readers. Once that branch is in `main`, stop and weigh with the owner whether this fork is still needed.
-2. Merge the tag. Check that every `#include` of ours resolves, and compare `build-scripts/bn_access_build.cmd` and `.github/workflows/bn-access-ci.yml` with upstream's `build.yml`.
-3. Run `build-scripts/bn_access_coverage.py`: it names new screens, commands and hooks, and firing points of ours that vanished. Record the result with `--record` in the merge commit.
-4. Count which bundled mods open windows of their own (`UiList`, `QueryPopup`, `PopupInputStr` in `data/mods`).
+1. Look at [bn-client-egui](https://github.com/cataclysmbn/bn-client-egui) and the branches `feat/engine-client` and `feat/mcp-tools`: a separate client by upstream's scarf005, meant for screen readers, and the tools an agent plays it with. Once they are in `main`, move our bridge onto them, and stop and weigh with the owner whether this fork is still needed.
+2. Merge `upstream/main`. Check that every `#include` of ours resolves, and compare `build-scripts/bn_access_build.cmd` and `.github/workflows/bn-access-ci.yml` with upstream's `build.yml`.
+3. Read the title of every new commit, and the diff of each that touches a screen, system or hook the plan names. Write in the merge commit what breaks; write what the plan can use at the step it helps, under the game's own name.
+4. Run `build-scripts/bn_access_coverage.py`: it names new screens, commands and hooks, and firing points of ours that vanished. Record the result with `--record` in the merge commit.
+5. Count which bundled mods open windows of their own (`UiList`, `QueryPopup`, `PopupInputStr` in `data/mods`).
 
 # TESTING
 
-- The heavy mod list, because the owner plays with many mods and length is what breaks a list: `exotic_ammo`, `aftershock`, `crt_expansion`, `DinoMod`, `civilians`, `Arcana`, `MagicalNights`, and from the fetched mods Cata++ and MST Extra.
+- The heavy mod list, because the owner plays with many mods and length is what breaks a list: `exotic_ammo`, `aftershock`, `crt_expansion`, `DinoMod`, `civilians`, `Arcana`, `MagicalNights`, from the registry mods a release bundles `Cata++` and `MST_Extra`, and from the registry by hand `fallout_combined` (Fallout New England Combined). These are the ids a mod list uses; the registry names the first two `cata` and `mst_extra`.
 - Upstream's own tests fail now and then: read which one failed first.
 - Silence: read `config/debug.log`, then put a temporary mark at each step of the chain.
 
@@ -115,7 +116,7 @@ Everything taken over is named, with a link, in the commit, in the credits of th
 
 - [grzezlo](https://github.com/grzezlo/Cataclysm-DDA-accessible): the agreements on how things sound (`ACCESS_TODO.md`), one utterance per turn, travel and long work, long text.
 - [mata](https://github.com/MarsBhuntamata/Cataclysm-DDA-Accessibility-test), with Shane (`shane12300`), Flameborn and techmaster20: the widest reach of screens, Shane's row and glance at the body, driving to a chosen place. What players say of it: [the thread](https://forum.audiogames.net/topic/60893/cataclysm-dark-days-ahead-second-branch/).
-- scarf005 and the makers of both games.
+- scarf005: the shape of our bridge, from `feat/mcp-tools`. With the makers of both games.
 
 # WORKING HERE
 
@@ -126,4 +127,6 @@ Everything taken over is named, with a link, in the commit, in the credits of th
 
 # NOW
 
-Step 1.
+First finish the merge of 21 December (`b5d21a95c4`): it is committed but not built or tested, and nothing since `90253fbe77` is pushed. A build may still be running into `out/bn_access_compile.log`. Then run the tests in three parts at once, two for `[lua]` and one that loads the heavy mod list, and push. `build-scripts/bn_access_build.cmd` shows as changed only in its line endings: check it out again once no build runs.
+
+Then step 1.

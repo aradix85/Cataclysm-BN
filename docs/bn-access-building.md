@@ -1,6 +1,6 @@
 # BN-access — building, testing, running
 
-Reference for `CLAUDE.md`: read it when you build, test or start the game. Times were measured on the owner's laptop between August and October 2026, before the merge with v0.14.0.
+Reference for `CLAUDE.md`: read it when you build, test or start the game. Times were measured on the owner's laptop, on the date given.
 
 ## Building on Windows
 
@@ -14,7 +14,7 @@ Reference for `CLAUDE.md`: read it when you build, test or start the game. Times
 - Four jobs at most, from a shell set to below normal priority. The Lua binding sources take gigabytes each; ten at once freezes the laptop.
 - `ccache` pays for the second build, not for the one after a flag change or after a merge that moves headers. Its limit is set to 20 GB, because the default of 5 does not hold both binaries.
 - Close the game first. Windows locks a running executable, the linker fails, and `cmake --build` returns -1, which a test for "one or more" reads as success. If a change seems to do nothing, check the timestamp of the executable.
-- Measured: configure with all dependencies 6.5 minutes, 20 seconds after that; a full compile of both binaries 49 minutes; a build folder of 11 GB. Check the free disk space first.
+- Measured on 21 December 2026, with vcpkg and ccache installed fresh: configure with all dependencies 16.7 minutes, 20 seconds after that; a full compile of both binaries 51 minutes; a rebuild after a change in our own files 4.4 minutes; a build folder of 11 GB. Check the free disk space first.
 - A new file under `src/` is picked up by itself. A new file under `tests/` only after configuring again.
 - A merge costs seconds, the rebuild after it an hour. Rebuild when a C++ step starts, not because a merge landed. After a merge, check in one pass that every `#include` in our files still resolves.
 
@@ -22,6 +22,7 @@ Reference for `CLAUDE.md`: read it when you build, test or start the game. Times
 
 - **Lua logic costs no build.** A `*_test.lua` in `tests/lua/bn_access/` runs by itself through `tests/bn_access_lua_test.cpp`. Write a C++ case only for the bridge between the two languages.
 - Run from the clone root: `out/build/windows-tiles-sounds-x64-msvc/tests/cata_test-tiles.exe "[lua]"`, about half a minute. The binary needs `test_user_dir` relative to the working directory. The full suite takes 17.5 minutes and belongs on GitHub.
+- **The test binary empties its user folder before it starts** (`--user-dir`, default `test_user_dir`, `tests/test_main.cpp`): never point it at the clone or a folder that matters. Mods it should load go in `data/mods` for the run, named with `--mods=`.
 - **The layer is loaded into the world the suite builds.** A case about an idle hook empties that hook's list first with `test_lua_hooks::emptied_hook`. In a test binary speech goes to a recorder, never to NVDA.
 - **Upstream's own tests fail now and then**, because they share global state (upstream issue 3146). Read which test failed first. Ours are named after the firing points, plus `tts_test`, `access_layer_test`, `access_zone_test`, `hook_state_cache_test` and `bn_access_lua_test`; those are deterministic. Run a suspect case again before diagnosing it. The known one is the smoker zombie in `tests/effective_dps_test.cpp` (upstream issue 10066).
 - A line from sol2 about a C++ exception is a passing test: upstream throws one on purpose.
@@ -38,11 +39,13 @@ Reference for `CLAUDE.md`: read it when you build, test or start the game. Times
 - **Upstream's `build.yml` runs the tests only when `windows-test-groups` is filled in, for a matrix with nothing but Windows.** Otherwise it builds them, runs none, and can publish untested. That is why publishing is a job of ours.
 - `bn_access_shard_retry.ts` runs a failed shard once more. `bn_access_package_check.py` fails a package that cannot speak.
 - Pass `--repo aradix85/Cataclysm-BN` to every `gh` call: the clone has two remotes.
+- GitHub has disabled the workflows on the fork (seen 21 December 2026). They run again only after the owner presses the re-enable button on the fork's Actions page.
 - A failed download from someone else's server fails the whole run. Read `gh run view <id> --log-failed` before suspecting the fork.
 
 ## Running the game
 
 - The working directory must be the clone, or no mod loads.
+- **Without a window**: `SDL_VIDEO_DRIVER=offscreen` plus `--userdir <folder>\` starts the game with no window and settings of its own; it falls back to software rendering ("Couldn't get window handle") and reaches "Lua online" (measured 21 December 2026). Copy `build-data/bn-access/options.json` into that folder's `config` first.
 - `n` then `o` on the opening screen gives a playable character without any choice; loading takes about twenty seconds.
 - **A Lua change needs a restart.** `gapi.reload_lua_code` does not reach `data/access`, and hooks add up instead of replacing.
 - **`USE_LANG` must be set**: when it is empty the game opens on a language list. `build-data/bn-access/options.json` has the six settings a first run needs, and the package installs it.
@@ -50,5 +53,6 @@ Reference for `CLAUDE.md`: read it when you build, test or start the game. Times
 - `config/debug.log` is flushed line by line, so it can be read while the game runs. It is the first place to look when something is silent.
 - `crash.log` has addresses only; the minidump beside it can be read with `llvm-symbolizer`, against the same build.
 - A character exists after a clean save and quit, not before. A world whose folder holds only `.sqlite3` files lists no characters, and that is correct.
+- **Mods come from three places.** In the game: `data/mods`, 68 mods of which 5 obsolete. Bundled with a release: `data/mods/external.json`, 10 registry mods that `build-scripts/bundle-registry-mods.ts` fetches when packaging; a local build does not have them. Separately: the rest of the registry, `https://mods.cataclysmbn.org/generated/mods.json`, 93 live entries on 21 December 2026; the game cannot fetch them itself. `build-scripts/bn_access_mods.py --update` puts the bundled ones in the user mods folder `mods/`, with every registry id given after it, and without `--update` says which are behind. Upstream removed its migration scripts for old mods on 12 December 2026: whether a mod still loads is measured by loading it. A new world starts with `config/default_mods.json`, else with `data/mods/default.json`.
 - **A world remembers its mods** in `save/<name>/mods.json`. A mod that no longer exists stops the load on the error screen; a mod upstream retired is dropped or replaced in silence through `data/mods/replacements.json`.
 - Two copies of the game delete each other's test file and one dies with "Can't write to ./".
