@@ -70,6 +70,46 @@ Two forks of the mother game Dark Days Ahead speak as well. Both have the same l
 
 **What ours does better, and stays**, all of it below the surface: exits and unexplored parts from the map memory instead of only what is in sight; the layer outside the game's own files; speech from the very first screen; wording in Lua, which needs no build; and the coverage script; nothing like it was found in either of the others.
 
+# THE TWO MODS SIDE BY SIDE
+
+Ours and mata's, read on 21 December 2026 with the same measure: what a player hears, how evenly, and how it is built. What differs only because Bright Nights has Lua and Dark Days Ahead has not is left out.
+
+**What a player hears**
+
+- **Reach**: mata's is far ahead. Making a world and a character, crafting with everything a recipe asks, work on vehicles, zones, armour, missions, aiming, computers and dying all speak there. The morale screen is the one screen found that speaks here and not there.
+- **A row**: Shane's inventory row is the best of the two: name, how many are marked, why it cannot be chosen, open or closed. Ours has the position and the heading above it. Together that is P2.
+- **A place**: the map cursor there gives the distance first and the name last; here the name comes first, which players there asked for too. But there both axes are said, "3 north, 2 east", and here one direction, which hides the two. For a list one direction is enough, since the game does the walking. **For a cursor, which is moved step by step, both axes are right.** grzezlo does the same.
+- **Noise**: there almost every screen explains itself each time it opens, with its keys; the map gives a lesson about the size of a tile first. Here opening is short. Keep ours; a key that is worth knowing is said once, on request.
+- **Creatures**: there the wound and whether it sees you are said on the cursor and in the list. Here only the attitude. Take both over; the game has the words for them.
+- **Evenness**: neither. There "can see to your current location" and "sees you" mean the same, and directions are a word on their own on one screen and part of the sentence on another. Here it is the list under "One voice".
+
+**How it is built**
+
+- **Where a sentence is made**: there 172 calls in 57 files of the game, and each decides for itself whether it interrupts: 165 say yes. Here in a layer of its own, but every module builds its sentences again.
+- **What was said last**: there 35 separate variables remember it, one or more per screen. Here one variable holds the screen on top, and one comparison says what changed. Ours is the better base.
+- **Repeat**: there 25 screens register the key one by one, and the others stay silent. Here it is missing.
+- **Keys in sentences**: there some hundred texts name a key as it is by default, so they are wrong for whoever changes it. Here the game is asked for the key.
+- **Translation**: there every sentence goes through the game's translation. Here all wording is fixed English, a gap: the game itself can be played in other languages.
+- **Tests**: there 34 cases, nearly all on Shane's parts; what is spoken from inside the game's own screens is not covered. Here every firing point and every module has its tests.
+- **After an update of the game**: there a hand-picked choice of changes every week, and things break. Here one merge, eleven small conflicts, and a script that names the new screens.
+
+**Our own code against our own rules.** Measured on the same day; this is the work list of the step "One voice":
+
+- `data/access/main.lua` has 22 handlers, 20 of which are the same loop, and 36 lines that clear what was on screen. That is one table: which hook goes to which module.
+- The words for a place, a level and a group are written out in two or three modules each.
+- Written for later and never used: speaking without braille, braille without speech, two different texts, silence, and seven queries about a square. Remove them.
+- Distances and limits stand in the code. They belong in one data file.
+- There is more comment than code in the Lua (1324 lines against 1265). A comment says what the code cannot; the reasons for a design go here.
+
+# HOW WE BUILD
+
+- **Close to the game.** Its own screens, keys, words, lists and functions first; ask it, do not work it out again. A list of our own only where the game has none.
+- **As general as possible.** One rule at the place every case passes through; never an exception per screen. A row of exceptions means that the rule is wrong.
+- **Modular, one subject per file**, and driven by data: which hook goes to which module, distances, limits and words are tables, not code.
+- **Little code**: KISS, lean, DRY, YAGNI. Nothing for later, nothing for show, no safety nets. It fails hard at the place of the fault. The one exception is the border with the game: a fault in our Lua is reported and never takes the game down.
+- **Tests hold the rules.** The order of a row, the words for a place and the one line per file of upstream's are asserted, not agreed on.
+- What is taken from someone else meets the same rules, or only the idea is taken.
+
 # HOW IT SPEAKS
 
 Every spoken line is judged against this. The five failures come from reports by blind players of Dark Days Ahead (its issues 55436, 62075 and 65577 and pull request 72344).
@@ -86,7 +126,7 @@ The rules:
 
 - **P1 — In layers.** An overview, a list with one row per key, one row in full. The player chooses the depth.
 - **P2 — The name first**, then state, then where it is, then the position in the list. Always in that order, on every screen.
-- **P3 — Distance and compass direction**, never coordinates. Eight directions.
+- **P3 — Distance and compass direction**, never coordinates. In a list one of eight directions; at a cursor both axes, "3 north, 2 east", because it is moved in steps.
 - **P4 — Grouped by kind, then by distance**: enemies, people, animals, things, terrain.
 - **P5 — Silence means nothing is there.** The end of a list is silent too.
 - **P6 — One collector for what can be sensed**; a new sense registers itself.
@@ -102,7 +142,7 @@ The rules:
 
 - **Opening** a list: its name, how many rows, then the row. "Inventory, 12 entries. Pocket knife, 1 of 12."
 - **A row**: as in P2. "Zombie, hostile, 5 north, 1 of 2." The position stays, against grzezlo's choice, because it also says that the list wrapped; it is last, so the next key cuts it off first.
-- **A place**: distance and direction in small letters, a level after it: "3 southeast, 1 level down". Her own square is "here". On the map the unit is said, "5 tiles south".
+- **A place**: as in P3, in small letters, a level after it: "3 southeast, 1 level down". Her own square is "here". On the map the unit is said, "5 tiles south".
 - **A changed value or state**: P10.
 - **A question**: what it is about, then the keys that answer it, only on arrival.
 
@@ -185,7 +225,7 @@ The order is the order of work, and hers is the deciding vote. A phase is finish
 
 **Speech that answers the key** — P7, P8 and P9 together, in C++, so every Lua module profits without a change. `tts::output` collects; the bridge's call in `get_input_event` sends. Two things must go out at once and not wait for a key: the word before loading, and an error report. *Milestone: ten rows further in a list in one second, and only the tenth is heard, in speech and in braille.*
 
-**One voice** — the five shared functions, then every module through them, with the work list above. *Milestone: the bridge walks through every screen that speaks, and no two say the same thing in different ways; a test holds the order of a row and the words for a place.*
+**One voice** — first the code, in a commit of its own: one table of hooks, one place for shared words, the unused parts out, limits into data. Then the five shared functions, every module through them, and all wording through the game's translation. The two work lists are above. *Milestone: the bridge walks through every screen that speaks, and no two say the same thing in different ways; a test holds the order of a row and the words for a place.*
 
 **Phase 3 — Choosing and letting walk.** *Milestone: from the shelter to a named building on the map, in through its door, through every room and to the stairs, without one step by hand.* This comes first of the phases, because it is how the owner plays every game: she chooses where to go and dislikes finding the way herself. All the screens speak already. What is new:
 
