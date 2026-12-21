@@ -10,11 +10,10 @@ Measured on 21 December 2026.
 
 - **Paused since 29 October 2026**, because upstream changed faster than the fork could follow, and because it is not the owner's kind of game.
 - **The folder is the clone**, `aradix85/Cataclysm-BN`, with `upstream` as the second remote. It is a partial clone: file contents arrive when they are first needed, so old history needs a connection.
-- **The last merge with upstream is of 30 September.** Upstream's `main` is 863 commits further, and 817 of those are in the stable release v0.14.0 of 15 December.
-- **The merge is smaller than that number.** A trial merge with v0.14.0 gives eleven conflicts, the same eleven files as with `main`. The conflicts read with `main` were nearly all lists of includes, because upstream moved its sources into folders. Five headers that our own files include have moved too; `docs/bn-access-architecture.md` names them.
-- **What upstream gained that the layer does not speak**: one screen, `PERKS` in `src/perk_menu.cpp`, with its key Control+P. Counted with `build-scripts/bn_access_coverage.py` on v0.14.0.
-- **The workflows that built and published the fork are removed**, and the old scripts folder `werk\` is lost. `docs/bn-access-building.md` says what each did and how to get it back.
-- The last published build is of 30 September, on the release page of the fork.
+- **Merged with the stable release v0.14.0** of 15 December. Every firing point of ours survived; the coverage script says so. Upstream's `main` is 46 commits further, which is left alone.
+- **What the layer does not speak that is new**: one screen, `PERKS` in `src/perk_menu.cpp`, with its key Control+P.
+- **Builds**: `build-scripts/bn_access_build.cmd` builds here, `.github/workflows/bn-access-ci.yml` on GitHub at every push to `main`, and it publishes only after the tests passed. The old scripts folder `werk\` is lost; `docs/bn-access-building.md` says what each script knew.
+- One branch, `main`.
 
 # THE GOAL, AND HOW IT IS JUDGED
 
@@ -66,10 +65,10 @@ Two forks of the mother game Dark Days Ahead speak as well. Both have the same l
 - **Dropping a message that was also said in the last five seconds, and letting every bad message interrupt** (mata). The first hides a second miss, the second leaves only the last of several hits.
 - **Alt plus a letter for every command** (grzezlo), and more keys on the F-row (mata). See the key budget.
 - **"Top" and "bottom" where a list wraps** (grzezlo). The position already says it.
-- **Random worlds and characters, and automatic help** (mata, techmaster20). Not what makes the game readable.
+- **Random worlds and characters, and automatic help that fights, eats or searches** (mata, techmaster20). Walking to a chosen place is the exception, because the game does that itself.
 - **Other screen readers** through Prism (mata, Flameborn). NVDA only, because that is what can be tested here. Prism is the way when someone asks for it.
 
-**What ours does better, and stays**: exits and unexplored parts from the map memory instead of only what is in sight; the layer outside the game's own files; speech from the very first screen; wording in Lua, which needs no build; and the coverage script; nothing like it was found in either of the others.
+**What ours does better, and stays**, all of it below the surface: exits and unexplored parts from the map memory instead of only what is in sight; the layer outside the game's own files; speech from the very first screen; wording in Lua, which needs no build; and the coverage script; nothing like it was found in either of the others.
 
 # HOW IT SPEAKS
 
@@ -81,10 +80,12 @@ Every spoken line is judged against this. The five failures come from reports by
 - **F4 — Noise first**: key hints before the content.
 - **F5 — No end to it**: a recipe list that never stops.
 
+**No wording of ours is settled.** The owner finds the layer clunky as it was; what interested her were the systems under it. Where another fork says something better or more evenly, its form replaces ours, with credit. What stays is underneath: the firing points, the map memory, wording apart from the game, the tests.
+
 The rules:
 
 - **P1 — In layers.** An overview, a list with one row per key, one row in full. The player chooses the depth.
-- **P2 — The name first**, then position, then state, then detail.
+- **P2 — The name first**, then state, then where it is, then the position in the list. Always in that order, on every screen.
 - **P3 — Distance and compass direction**, never coordinates. Eight directions.
 - **P4 — Grouped by kind, then by distance**: enemies, people, animals, things, terrain.
 - **P5 — Silence means nothing is there.** The end of a list is silent too.
@@ -97,7 +98,24 @@ The rules:
 - **P12 — A tab says its name, its number of rows and the row it is on**, not its content.
 - **P13 — State is never only a colour.** The game's own functions give a word and a colour together (`get_hunger_description`, `get_pain_description` and their family); the colour says whether it is worth mentioning, the word is what is said.
 
-The reading model for every list is in `data/access/lib/menus.lua`: an overview on opening, then one row per key with name, position and state. A second reading model is a fault.
+**One voice.** Every sentence is made by one of five shared functions, and a module only fills them in. The agreements are grzezlo's (`ACCESS_TODO.md`, "Interaction conventions"), except where noted:
+
+- **Opening** a list: its name, how many rows, then the row. "Inventory, 12 entries. Pocket knife, 1 of 12."
+- **A row**: as in P2. "Zombie, hostile, 5 north, 1 of 2." The position stays, against grzezlo's choice, because it also says that the list wrapped; it is last, so the next key cuts it off first.
+- **A place**: distance and direction in small letters, a level after it: "3 southeast, 1 level down". Her own square is "here". On the map the unit is said, "5 tiles south".
+- **A changed value or state**: P10.
+- **A question**: what it is about, then the keys that answer it, only on arrival.
+
+**Where the layer breaks this now**, read from what its tests expect. This is the work list of the step "One voice":
+
+- Her own square is "here" in one list and "you are here" in two others.
+- Directions are "southeast" in most places and "South West" in the advanced inventory.
+- "Unavailable" comes after the position, "hostile" before it.
+- Capitals and phrases of the game's drawing come through: "MAIN MENU", "Fatigue Morale Cap 50", "Unbound globally!".
+- "Space: north 4, east open, south blocked, west 1." is a formula to decode, and stands as a row in a list of doors.
+- "Accessibility on.", "Accessibility ready." and "World." say nothing about what the player can do now.
+- A description goes out as a burst of separate lines, where P11 asks for a list.
+- Every module builds its own sentences. That is the cause; the points above are what it leads to.
 
 # FIXED CONSTRAINTS
 
@@ -111,6 +129,21 @@ The reading model for every list is in `data/access/lib/menus.lua`: an overview 
 - **The key budget.** The letters, digits and signs are taken; of the F-row the game uses F12, we use F9 and F11. A command without a key can still be reached through the action menu on Enter. A new key only for what is pressed dozens of times in a session, and only when she asks. The keyboard has no numpad; no Alt plus letter.
 - **Nothing is offered upstream unless she writes it herself.** Their rules: a person writes the summary, or the pull request is closed without warning; AI help is disclosed, with an `Assisted-by:` trailer on each commit. Their automation marks such pull requests since November 2026.
 - **The standard mod list stays small**: what is on must give a blind player something, and pictures do not.
+
+# WHAT v0.14.0 GIVES US
+
+Read in the source on 21 December 2026. Each is named again in the phase that uses it.
+
+- **Recording and replaying keys**, and one function through which every key enters: the base of the bridge.
+- **Walking to a chosen spot is a function now**, `route_next_to` in `src/travel/travel_destination.h`. The game uses it behind its own key T, at the look cursor and in the list of things in view, and the layer never says that this key exists. For the F9 list it takes one small binding of ours.
+- **Automatic walking knows more**: remembered stairs within 80 squares, and closed doors on the way.
+- **Building in Lua**: constructions, their groups, skills and requirements, and a hook when one is finished or fails.
+- **Perks and scenarios in Lua**, so the text of both can be asked for instead of read off a screen.
+- **Game options can be read in Lua** (`gapi.get_option_bool` and its family), so the layer can follow a setting. Setting one is not possible.
+- **More to ask about the body**: vitamins, what is held, whether something hinders walking, whether she can act; and the weather, and the number of kills.
+- **Aiming can begin at the nearest creature** (option `RETARGET_MODE`, value `CLOSEST`; the game's own default is the last target).
+- **A quieter log**: several messages that repeated without meaning are gone.
+- **Steadier tests**: the game rolls its dice the same way each time, and the tests that failed by chance were repaired, the smoker zombie among them. When some twenty runs in a row need no second attempt, our own retry of failed tests can go, and with it one file of upstream's that we change.
 
 # MODS
 
@@ -142,17 +175,27 @@ Built and tested by machine. What she has judged is in the last line.
 - **The place**: a step names new ground, a refused step names what stopped it. F9: the place and its size, whether it is dark, how far the room goes, which side is unexplored, and every known way out. F11: the kinds of place seen on the map and where the nearest one is. The look cursor, the list of things and creatures in view, the full description, and the map with its search and its travel key.
 - **The body**: the morale screen.
 - **Under it**: tests in Lua that need no build, a recorder instead of speech in every test, and the coverage script with its baseline.
-- **Judged by her**: the opening screen, the keybindings screen and the inventory are right as they stand. The list behind F9 looked good at first use. The rest is unjudged, and is not hers to go and test.
+- **Judged by her**: the systems are good, the whole feels clunky. No wording is fixed.
 
 # THE PLAN
 
 The order is the order of work, and hers is the deciding vote. A phase is finished when the session has done the milestone through the bridge, with both mod lists, and she finds the result pleasant to listen to.
 
-**Return** — the two decisions above; merge v0.14.0; repair the five includes; the workflows back; build; the coverage script, with `PERKS` as the only new screen.
-
 **The bridge** — see above. *Milestone: the session starts a new game, walks to a door and reads back every word that was said.*
 
 **Speech that answers the key** — P7, P8 and P9 together, in C++, so every Lua module profits without a change. `tts::output` collects; the bridge's call in `get_input_event` sends. Two things must go out at once and not wait for a key: the word before loading, and an error report. *Milestone: ten rows further in a list in one second, and only the tenth is heard, in speech and in braille.*
+
+**One voice** — the five shared functions, then every module through them, with the work list above. *Milestone: the bridge walks through every screen that speaks, and no two say the same thing in different ways; a test holds the order of a row and the words for a place.*
+
+**Phase 3 — Choosing and letting walk.** *Milestone: from the shelter to a named building on the map, in through its door, through every room and to the stairs, without one step by hand.* This comes first of the phases, because it is how the owner plays every game: she chooses where to go and dislikes finding the way herself. All the screens speak already. What is new:
+
+- **Enter on a row of the F9 list walks there**, through `route_next_to` and `Character::set_destination`. Choosing and letting walk is how she plays. At the look cursor and in the list of things in view the game's own key T already does it; the layer only has to say so, once, on opening.
+- **Enter on the row that says which side is unexplored** walks to the nearest known and reachable square at the edge of what she has seen on that side. Doing that again and again explores a building. It uses only what she knows, so the layer still reveals nothing. Find out first whether the game's route function goes over remembered squares that are out of sight; it does for stairs.
+- **Enter on a kind of place** puts the map cursor on the nearest one, after which the game's own travel key works.
+- Since v0.14.0 the game itself offers to walk to remembered stairs within 80 squares when the stairs key is pressed elsewhere, and automatic walking goes through closed doors. Use that; do not rebuild it.
+- **What the walk itself says** (grzezlo's stage 08A): at the start the goal, the distance and the number of steps; nothing on the way; at the end "arrived", or where it stopped, why, and how far it still is. The reason for stopping always gets through (mata has that too), because it is usually an enemy.
+- **More to choose from.** In mata's fork the list of what is in view also holds furniture and terrain, each with the travel key, because Dark Days Ahead has that tab. Bright Nights has only things and creatures, so a cupboard or a bed cannot be chosen there. Our F9 list can hold them, below the ways out, once per kind with the nearest one.
+- **F11 with her own marks**: grzezlo's list of known places starts with the mission target, her own notes and the camps, and joins what lies on the same spot. Ours lists kinds of place; put those three above them.
 
 **Phase 5 — Typing.** *Milestone: a filter, a search term and a name are typed, with every letter heard, also a deleted one.* All of it goes through `string_input_popup`, used all over the game; one firing point there. First find out whether NVDA in sleep mode still says typed letters itself; otherwise everything is heard twice.
 
@@ -164,16 +207,9 @@ The order is the order of work, and hers is the deciding vote. A phase is finish
 - Descriptions are P11. Points are P10.
 - Lua can now ask for the scenario (`feat(lua)`, pull request 10722), which may save a firing point.
 
-**Phase 3 — Where she is and where she is going.** *Milestone: from the shelter to a named building on the map, in through its door, and to the stairs.* All its screens speak. What is new:
-
-- **Enter on a row walks there**, in the F9 list, in the list of things in view and at the look cursor, with the game's own automatic walking (`map::route`, `Character::set_destination`). Choosing and letting walk is how she plays.
-- **Enter on a kind of place** puts the map cursor on the nearest one, after which the game's own travel key works.
-- Since v0.14.0 the game itself offers to walk to remembered stairs within 80 squares when the stairs key is pressed elsewhere, and automatic walking goes through closed doors. Use that; do not rebuild it.
-- The travel summary and the line on arrival, from "Taken over".
-
 **Phase 4 — Her own body.** *Milestone: bleeding, hunger, cold and load are known before they kill, and can be asked at any time.* First the character sheet on `@` (`src/character_display.cpp`), which is silent. Then one command that names only what is wrong, and whether an enemy sees her; it must also answer during a long activity, where the main loop does not run. Source: P13.
 
-**Phase 7 — Fighting at range.** *Milestone: a target is chosen, the shot fired and the result known.* Context `TARGET` in `src/ranged.cpp`, which already has keys for the next and previous target. Upstream reworked aiming in December 2026 and has an option to aim at the nearest creature first.
+**Phase 7 — Fighting at range.** *Milestone: a target is chosen, the shot fired and the result known.* Context `TARGET` in `src/ranged.cpp`, which already has keys for the next and previous target. Upstream reworked aiming in December 2026. Put `RETARGET_MODE` on `CLOSEST` in the settings the package ships.
 
 **Phase 8 — Other people.** *Milestone: a conversation, a trade and a mission.* Conversations have hooks already and need no C++. Then trade and missions.
 
@@ -207,8 +243,8 @@ Beside the phases:
 
 # NOW
 
-1. The two decisions: look at scarf005's client and branch, and hold on to releases.
-2. **Return**: merge v0.14.0.
-3. **The bridge**, beginning with the question whether the game runs without a window.
+1. The first build after the merge, here and on GitHub: read the outcome and repair what it finds.
+2. **The bridge**, beginning with the question whether the game runs without a window.
+3. **Speech that answers the key**, then one voice, then phase 3: choosing and letting walk.
 
 Nothing here waits for the owner. Known and left alone until she asks: the eight squares around her have no command of their own; a door remembered from a part of a building that is not loaded is missing from the F9 list; a bar door carries no door flag in the game's data and is missed.

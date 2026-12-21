@@ -2,7 +2,7 @@
 
 Reference for `CLAUDE.md`: read the part you are about to touch, not the whole. It names files and symbols, never line numbers; grep for the symbol before believing it, and correct the name here when it has moved.
 
-**Written against the fork as it stands, before the merge with v0.14.0.** Upstream moved about a thousand sources into folders in November 2026. Of the headers our files include, five moved: `catalua_impl.h` and `catalua_coord.h` to `catalua/`, `string_formatter.h` and `path_info.h` to `utils/`, `advanced_inv_listitem.h` to `game/`. The files we edit kept their place. Correct the paths below in the merge commit.
+Upstream moves its sources into folders regularly: in November 2026 about a thousand at once. The files we edit kept their place. After a merge, check in one pass that every `#include` in our files still resolves.
 
 ## Which Lua state is alive, and when
 

@@ -1,17 +1,18 @@
 # BN-access — building, testing, running
 
-Reference for `CLAUDE.md`: read it when you build, test or start the game. Measured on the owner's laptop between August and October 2026, on the fork before the merge with v0.14.0; measure again before quoting a number.
-
-**What is gone.** The project once had a folder `werk\` beside the clone, with a build script, a start script and a settings script. It was never on GitHub and no copy is left. Everything here is what those scripts knew. A script that is needed again goes into `build-scripts/` with the prefix `bn_access_`, so it cannot get lost that way twice.
+Reference for `CLAUDE.md`: read it when you build, test or start the game. Times were measured on the owner's laptop between August and October 2026, before the merge with v0.14.0.
 
 ## Building on Windows
 
-- The flags follow `.github/workflows/build.yml`, what upstream's own CI uses for Windows MSVC: Ninja, `build-scripts/MSVC.cmake` as toolchain, `windows-tiles-sounds-x64-msvc.cmake` as project include, triplet `x64-windows-static`, tiles and sound on, `RelWithDebInfo` with tests. The preset `windows-tiles-sounds-x64-msvc` in `CMakePresets.json` is the starting point. Call `vcvars64.bat` first and set `VCPKG_ROOT`; vcpkg itself has to be cloned again, on a short path such as `C:\vcpkg`, because its static builds break on long ones.
-- Optimisation: `/Oi /O2 /Ob2 /DNDEBUG /arch:AVX2`, for a local build only. `/arch:AVX2` refuses to start on an older processor, so it never goes into a build for others.
+- **`build-scripts\bn_access_build.cmd [configure|compile]`**, both without an argument. Its settings are those of upstream's own Windows job in `.github/workflows/build.yml`; compare the two after a merge. Start it in the background, from a shell set to below normal priority.
+- **What it needs**, installed on 21 December 2026: Visual Studio Build Tools; vcpkg in `C:\vcpkg`, a short path because static builds break on long ones; **ccache 4.9 in `C:\Tools\ccache-4.9`**, from its GitHub release and with the checksum that upstream names in `build.yml`. Do not update ccache: with 4.13 the tests do not compile (upstream's own note, error C1010).
+- **The shaders are made on GitHub.** `data/shaders` holds the 54 files from upstream's artifact `generated-shaders-windows-tiles-x64-msvc`, outside git. After a merge that touches `src/shaders`, fetch them again; without them configuring stops.
+- vcpkg keeps built libraries in `%LOCALAPPDATA%\vcpkg\archives`, so configuring again is quick as long as compiler and versions stay the same.
+- No `/arch:AVX2`: it refuses to start on an older processor, and then the build here is not the one that is published.
 - **Never add `/GL` or `/LTCG`.** Whole-program optimisation moves code generation to the linker, where upstream's guard against an MSVC crash in the Lua binding sources does not reach. The link then dies in `catalua_bindings_creature.cpp`. It gained nothing that was ever measured.
 - **Precompiled headers stay off for the game library.** Upstream removed them for the same compiler crash, in the files where our bindings go.
 - Four jobs at most, from a shell set to below normal priority. The Lua binding sources take gigabytes each; ten at once freezes the laptop.
-- `ccache` pays for the second build, not for the one after a flag change or after a merge that moves headers. Read its size limit before a long rebuild: 20 GB holds both binaries, the 5 GB default does not.
+- `ccache` pays for the second build, not for the one after a flag change or after a merge that moves headers. Its limit is set to 20 GB, because the default of 5 does not hold both binaries.
 - Close the game first. Windows locks a running executable, the linker fails, and `cmake --build` returns -1, which a test for "one or more" reads as success. If a change seems to do nothing, check the timestamp of the executable.
 - Measured: configure with all dependencies 6.5 minutes, 20 seconds after that; a full compile of both binaries 49 minutes; a build folder of 11 GB. Check the free disk space first.
 - A new file under `src/` is picked up by itself. A new file under `tests/` only after configuring again.
@@ -33,10 +34,9 @@ Reference for `CLAUDE.md`: read it when you build, test or start the game. Measu
 
 ## GitHub
 
-- The three workflows are removed from `main`. `git show 29192b0c2f^:.github/workflows/bn-access-ci.yml` gives the build, and the same for `bn-access-retry.yml` and `bn-access-upstream-merge.yml`.
-- What the build did: every push to `main` built Windows and Linux, ran the full suite, and put the Windows package in the rolling release `experimental`. It needs `permissions: contents: write`, every matrix entry must produce a package, and the registry mods must be bundled or the Deno setup fails while cleaning up.
+- `.github/workflows/bn-access-ci.yml` runs at every push to `main` that changes more than text. It builds Windows, runs the tests in three groups, builds Linux to prove that the speech code still compiles there, reads the Lua, checks that the package can speak, and only then replaces the package in the release `experimental`.
+- **Upstream's `build.yml` runs the tests only when `windows-test-groups` is filled in, for a matrix with nothing but Windows.** Otherwise it builds them, runs none, and can publish untested. That is why publishing is a job of ours.
 - `bn_access_shard_retry.ts` runs a failed shard once more. `bn_access_package_check.py` fails a package that cannot speak.
-- Upstream has built tiles and curses together since December 2026, so `build.yml` has other jobs and inputs than our workflow expects.
 - Pass `--repo aradix85/Cataclysm-BN` to every `gh` call: the clone has two remotes.
 - A failed download from someone else's server fails the whole run. Read `gh run view <id> --log-failed` before suspecting the fork.
 
