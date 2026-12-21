@@ -4,7 +4,7 @@
 #include "catalua_sol.h"
 #include "color.h"
 #include "output.h"
-#include "string_formatter.h"
+#include "utils/string_formatter.h"
 #include "translations.h"
 #include "world.h"
 #include "worldfactory.h"

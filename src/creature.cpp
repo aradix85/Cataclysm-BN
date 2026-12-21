@@ -3,6 +3,7 @@
 #include "action_time_scale.h"
 #include "anatomy.h"
 #include "avatar.h"
+#include "cached_options.h"
 #include "calendar.h"
 #include "catalua_hooks.h"
 #include "catalua_sol.h"
@@ -10,19 +11,20 @@
 #include "color.h"
 #include "coordinates.h"
 #include "cursesdef.h"
-#include "damage.h"
+#include "game/damage.h"
+#include "data_vars.h"
 #include "debug.h"
 #include "effect.h"
 #include "enums.h"
-#include "event.h"
-#include "event_bus.h"
+#include "event/event.h"
+#include "event/event_bus.h"
 #include "flag.h"
 #include "game.h"
 #include "game_constants.h"
 #include "int_id.h"
 #include "item.h"
 #include "json.h"
-#include "line.h"
+#include "math/line.h"
 #include "locations.h"
 #include "map/field.h"
 #include "map/lightmap.h"
@@ -39,13 +41,13 @@
 #include "output.h"
 #include "overmap/overmapbuffer_registry.h"
 #include "player.h"
-#include "point.h"
+#include "math/point.h"
 #include "profile.h"
 #include "projectile.h"
 #include "ranged.h"
 #include "rng.h"
-#include "string_id.h"
-#include "string_utils.h"
+#include "utils/string_id.h"
+#include "utils/string_utils.h"
 #include "translations.h"
 #include "utils/string_to_int.h"
 #include "value_ptr.h"
@@ -221,6 +223,9 @@ Creature::Creature( const Creature &source )
     dodge_bonus = source.dodge_bonus;
     block_bonus = source.block_bonus;
     hit_bonus = source.hit_bonus;
+    bash_bonus = source.bash_bonus;
+    cut_bonus = source.cut_bonus;
+    size_bonus = source.size_bonus;
 
     fake = source.fake;
     pain = source.pain;
@@ -298,12 +303,18 @@ void Creature::process_turn()
     if( is_dead_state() ) {
         return;
     }
-    reset_bonuses();
-
-    process_effects();
 
     // Call this in case any effects have changed our stats
-    reset_stats();
+    if( !g->u.in_skip_state ||
+        action_time_scale::once_every_this_tick( activity_skip_stat_update_ticks ) ) {
+        reset_bonuses();
+        reset_stats();
+    }
+    // Roll effects once per calendar turn, so their chances do not depend on the tick length
+    action_time_scale::for_each_calendar_turn_this_tick( [this] {
+        process_effects();
+        return !is_dead_state();
+    } );
 
     // add an appropriate number of moves
     if( !has_effect( effect_ridden ) ) {
@@ -846,6 +857,11 @@ auto get_stun_srength( const projectile &proj, creature_size size ) -> int
 void Creature::deal_projectile_attack( Creature *source, item *source_weapon,
                                        dealt_projectile_attack &attack )
 {
+    if( uncanny_dodge() ) {
+        // Messages are handled by uncanny_dodge itself
+        return;
+    }
+
     const double missed_by = attack.missed_by;
     if( missed_by >= 1.0 ) {
         // Total miss.
@@ -1357,10 +1373,13 @@ void Creature::deal_damage_handle_type( const damage_unit &du, bodypart_id bp, i
             // Cause bleed if high damage goes through armor and enemy is made of flesh
             if( adjusted_damage > 15 ) {
                 if( !is_immune_effect( effect_bleed ) ) {
-                    if( is_monster() ) {
-                        add_effect( effect_bleed, 4_seconds * rng( 1, adjusted_damage ), bp.id() );
-                    } else {
-                        add_effect( effect_bleed, 1_minutes * rng( 1, adjusted_damage ), bp.id() );
+                    int bleed_intensity = std::min( 3, std::max( 1, adjusted_damage / 25 ) );
+                    for( int i = 0; i < bleed_intensity; i++ ) {
+                        if( is_monster() ) {
+                            add_effect( effect_bleed, 4_seconds * rng( 1, adjusted_damage ), bp.id() );
+                        } else {
+                            add_effect( effect_bleed, 1_minutes * rng( 1, adjusted_damage ), bp.id() );
+                        }
                     }
                 }
             }
@@ -1371,10 +1390,13 @@ void Creature::deal_damage_handle_type( const damage_unit &du, bodypart_id bp, i
             // Cause bleed if high damage goes through armor and enemy is made of flesh
             if( adjusted_damage > 15 ) {
                 if( !is_immune_effect( effect_bleed ) ) {
-                    if( is_monster() ) {
-                        add_effect( effect_bleed, 4_seconds * rng( 1, adjusted_damage ), bp.id() );
-                    } else {
-                        add_effect( effect_bleed, 1_minutes * rng( 1, adjusted_damage ), bp.id() );
+                    int bleed_intensity = std::min( 3, std::max( 1, adjusted_damage / 25 ) );
+                    for( int i = 0; i < bleed_intensity; i++ ) {
+                        if( is_monster() ) {
+                            add_effect( effect_bleed, 4_seconds * rng( 1, adjusted_damage ), bp.id() );
+                        } else {
+                            add_effect( effect_bleed, 1_minutes * rng( 1, adjusted_damage ), bp.id() );
+                        }
                     }
                 }
             }
@@ -1549,6 +1571,10 @@ void Creature::add_effect( const efftype_id &eff_id, const time_duration &dur,
             if( is_player() && !type.get_apply_message().empty() ) {
                 add_msg( type.gain_game_message_type(), _( type.get_apply_message() ) );
             }
+            // Knockdown changes your stance.
+            if( eff_id == effect_downed ) {
+                ch->force_movement_mode( CMM_PRONE );
+            }
         }
         on_effect_int_change( e.get_id(), e.get_intensity(), e.get_bp() );
         // Perform any effect addition effects.
@@ -1605,6 +1631,10 @@ bool Creature::remove_effect( const efftype_id &eff_id, const bodypart_str_id &b
             }
         }
         g->events().send<event_type::character_loses_effect>( ch->getID(), eff_id );
+        // Stand back up after knockdown, unless we're aiming since we're busy retaliating against what knocked us over
+        if( eff_id == effect_downed && !ch->has_activity( activity_id( "ACT_AIM" ) ) ) {
+            ch->force_movement_mode( CMM_WALK );
+        }
     }
 
     if( type.has_flag( flag_EFFECT_LUA_ON_REMOVED ) ) {
@@ -1626,14 +1656,14 @@ bool Creature::remove_effect( const efftype_id &eff_id, const bodypart_str_id &b
         for( auto &it : ( *effects )[eff_id] ) {
             auto &e = it.second;
             if( !e.is_removed() ) {
-                on_effect_int_change( e.get_id(), 0, e.get_bp() );
                 e.set_removed();
+                on_effect_int_change( e.get_id(), 0, e.get_bp() );
             }
         }
     } else {
         effect &e = get_effect( eff_id, bp );
-        on_effect_int_change( e.get_id(), 0, e.get_bp() );
         e.set_removed();
+        on_effect_int_change( e.get_id(), 0, e.get_bp() );
     }
     // Sleep is a special case, since it affects max sight range and other effects
     // Must be below the set_removed above or we'll get an infinite loop
@@ -1903,7 +1933,7 @@ auto Creature::get_value_as_int( const std::string &key ) const -> std::optional
     return string_utils::string_to_int( get_value( key ) );
 }
 
-auto Creature::get_values_map() const -> const std::unordered_map<std::string, std::string> &
+auto Creature::get_values_map() const -> const data_vars::data_set &
 {
     return values;
 }

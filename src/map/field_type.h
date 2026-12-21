@@ -1,12 +1,12 @@
 #pragma once
 
-#include "bodypart.h"
 #include "calendar.h"
 #include "catacharset.h"
 #include "catalua_type_operators.h"
 #include "color.h"
 #include "effect.h"
 #include "enums.h"
+#include "game/bodypart.h"
 #include "hsv_color.h"
 #include "mapdata.h"
 #include "translations.h"
@@ -100,6 +100,7 @@ struct field_intensity_level {
     nc_color color = c_white;
     bool dangerous = false;
     bool transparent = true;
+    bool impassable = false;
     int move_cost = 0;
     int extra_radiation_min = 0;
     int extra_radiation_max = 0;
@@ -198,6 +199,9 @@ public:
     auto get_transparent(int level = 0) const -> bool {
         return get_intensity_level(level).transparent;
     }
+    auto get_impassable(int level = 0) const -> bool {
+        return get_intensity_level(level).impassable;
+    }
     auto get_tint() const -> nc_color { return tint; }
     auto get_tint_rgb() const -> std::optional<RGBColor> { return tint_rgb; }
     auto get_move_cost(int level = 0) const -> int { return get_intensity_level(level).move_cost; }
@@ -267,10 +271,7 @@ public:
 
 namespace field_types {
 
-void load(const JsonObject& jo, const std::string& src);
 void finalize_all();
-void check_consistency();
-void reset();
 
 auto get_all() -> const std::vector<field_type>&;
 void set_field_type_ids();

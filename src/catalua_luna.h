@@ -12,10 +12,10 @@
 #include <variant>
 #include <vector>
 
-#include "catalua_readonly.h"
+#include "catalua/catalua_readonly.h"
 #include "catalua_sol.h"
 #include "debug.h"
-#include "string_formatter.h"
+#include "utils/string_formatter.h"
 
 #include <ranges>
 
@@ -29,6 +29,13 @@
     } // namespace luna::detail
 
 #define LUNA_DOC( Class, Name ) LUNA_VAL( Class, Name )
+
+// This is used for things like enchantments.
+// Things that have ids but can be made as themself
+#define LUNA_VAL_WITH_ID( Class, Name )         \
+    LUNA_VAL( Class, Name )                     \
+    LUNA_VAL( string_id<Class>, Name "Id" )     \
+    LUNA_VAL( int_id<Class>, Name "IntId" )
 
 #define LUNA_ID( Class, Name )                  \
     LUNA_DOC( Class, Name "Raw" )               \

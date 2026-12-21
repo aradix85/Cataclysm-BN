@@ -2,11 +2,12 @@
 
 #include "action_time_scale.h"
 #include "avatar.h"
-#include "bodypart.h"
+#include "game/bodypart.h"
+#include "cata_utility.h"
 #include "catalua.h"
 #include "catalua_hooks.h"
-#include "catalua_icallback_actor.h"
-#include "catalua_impl.h"
+#include "catalua/catalua_icallback_actor.h"
+#include "catalua/catalua_impl.h"
 #include "catalua_sol.h"
 #include "character.h"
 #include "coordinates.h"
@@ -16,8 +17,8 @@
 #include "debug.h"
 #include "effect.h"
 #include "enums.h"
-#include "event.h"
-#include "event_bus.h"
+#include "event/event.h"
+#include "event/event_bus.h"
 #include "explosion.h"
 #include "flag.h"
 #include "flat_set.h"
@@ -30,7 +31,7 @@
 #include "item_factory.h"
 #include "item_group.h"
 #include "itype.h"
-#include "line.h"
+#include "math/line.h"
 #include "locations.h"
 #include "make_static.h"
 #include "map/field_type.h"
@@ -43,12 +44,13 @@
 #include "mattack_common.h"
 #include "melee.h"
 #include "messages.h"
-#include "mission.h"
+#include "game/mission.h"
 #include "mod_manager.h"
 #include "mondeath.h"
 #include "mondefense.h"
-#include "monfaction.h"
+#include "game/monfaction.h"
 #include "mongroup.h"
+#include "monster_evolution/monster_evolution.h"
 #include "morale_types.h"
 #include "mtype.h"
 #include "mutation.h"
@@ -61,18 +63,20 @@
 #include "profile.h"
 #include "projectile.h"
 #include "rng.h"
+#include "skill.h"
 #include "sounds.h"
-#include "string_formatter.h"
-#include "string_id.h"
-#include "string_utils.h"
+#include "utils/string_formatter.h"
+#include "utils/string_id.h"
+#include "utils/string_utils.h"
 #include "text_snippets.h"
 #include "translations.h"
 #include "trap.h"
 #include "type_id.h"
-#include "units_utility.h"
+#include "units/units_utility.h"
 #include "weather/weather.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -144,8 +148,11 @@ static const efftype_id effect_has_bag( "has_bag" );
 static const efftype_id effect_heavysnare( "heavysnare" );
 static const efftype_id effect_hit_by_player( "hit_by_player" );
 static const efftype_id effect_in_pit( "in_pit" );
+static const auto effect_leashed = efftype_id( "leashed" );
+static const auto effect_led_by_leash = efftype_id( "led_by_leash" );
 static const efftype_id effect_lightsnare( "lightsnare" );
 static const efftype_id effect_migo_atmosphere( "migo_atmosphere" );
+static const efftype_id effect_mon_feeding( "mon_feeding" );
 static const efftype_id effect_monster_armor( "monster_armor" );
 static const efftype_id effect_monster_disarmed( "monster_disarmed" );
 static const efftype_id effect_no_sight( "no_sight" );
@@ -221,6 +228,40 @@ auto report_missing_lua_attitude( const std::string &method ) -> void
         return;
     }
     debugmsg( "Lua monster attitude function '%s' is not defined", method );
+}
+
+auto report_recursive_special_attack( const std::string &mon_name,
+                                      const std::string &attack_id ) -> void
+{
+    static auto warned = std::unordered_set<std::string> {};
+    if( !warned.insert( attack_id ).second ) {
+        return;
+    }
+    debugmsg( "%s re-entered use_special_attack( '%s' ) from inside a special attack; "
+              "the nested call was refused.", mon_name, attack_id );
+}
+
+auto report_spent_special_attack( const std::string &mon_name,
+                                  const std::string &attack_id ) -> void
+{
+    static auto warned = std::unordered_set<std::string> {};
+    if( !warned.insert( attack_id ).second ) {
+        return;
+    }
+    debugmsg( "%s already spent this action's special attack, so use_special_attack( '%s' ) "
+              "was refused. Call clear_special_attack_budget() first if the second attack "
+              "is deliberate.", mon_name, attack_id );
+}
+
+auto report_recursive_lua_attitude( const std::string &method ) -> void
+{
+    static auto warned = std::unordered_set<std::string> {};
+    if( !warned.insert( method ).second ) {
+        return;
+    }
+    debugmsg( "Lua monster attitude function '%s' triggered attitude evaluation again; "
+              "the nested call fell back to the stock rules. This usually means it called "
+              "use_special_attack() or another action that resolves a target.", method );
 }
 
 auto report_invalid_lua_attitude_return( const std::string &method, const sol::object &value,
@@ -414,6 +455,7 @@ monster::monster( const monster &source ) : Creature( source ),
 {
     wander_pos = source.wander_pos;
     wandf = source.wandf;
+    spawn_order = source.spawn_order;
     mounted_player = source.mounted_player;
     mounted_player_id = source.mounted_player_id;
     dragged_foe_id = source.dragged_foe_id;
@@ -509,21 +551,23 @@ auto monster::abs_pos() const -> tripoint_abs_ms
 
 void monster::poly( const mtype_id &id )
 {
-    double hp_percentage = static_cast<double>( hp ) / static_cast<double>( type->hp );
+    double hp_percentage = static_cast<double>( hp ) / static_cast<double>( get_hp_max() );
     type = &id.obj();
     moves = 0;
     Creature::set_speed_base( type->speed );
     anger = type->agro;
     morale = type->morale;
-    hp = static_cast<int>( hp_percentage * type->hp );
+    hp = static_cast<int>( hp_percentage * get_hp_max() );
     special_attacks.clear();
     for( auto &sa : type->special_attacks ) {
         auto &entry = special_attacks[sa.first];
         entry.cooldown = sa.second->cooldown;
     }
     faction = type->default_faction;
+    ammo = type->starting_ammo;
     upgrades = type->upgrades;
     reproduces = type->reproduces;
+    aggro_character = type->aggro_character;
 
     // HACK: We should know if the monster is in the bubble instead of checking it like this
     auto &tracker = get_mapbuffer().creature_tracker();
@@ -569,6 +613,21 @@ void monster::allow_upgrade()
     upgrade_time = 0;
 }
 
+void monster::set_upgrade_time( const int day )
+{
+    upgrade_time = std::max( day, -1 );
+    // Roll now: the roll in try_upgrade counts from the cataclysm, to let new monsters catch up.
+    if( day < 0 && type->upgrades && ( type->half_life || type->age_grow ) ) {
+        const auto days = next_upgrade_time();
+        upgrade_time = days < 0 ? -1 : monster_evolution::upgrade_day( *type ) + days;
+    }
+}
+
+void monster::set_upgrades_enabled( const bool enabled )
+{
+    upgrades = enabled && type->upgrades && ( type->half_life || type->age_grow );
+}
+
 // This will disable upgrades in case max iters have been reached.
 // Checking for return value of -1 is necessary.
 int monster::next_upgrade_time()
@@ -605,11 +664,14 @@ int monster::next_upgrade_time()
 
 void monster::try_upgrade( bool pin_time )
 {
-    if( !can_upgrade() ) {
+    if( !can_upgrade() || is_upgrading ) {
         return;
     }
+    const auto upgrading = restore_on_out_of_scope<bool>( is_upgrading );
+    is_upgrading = true;
 
-    const int current_day = to_days<int>( calendar::turn - calendar::turn_zero );
+    // Follows `type`, which changes with each upgrade.
+    const auto current_day = [&]() { return monster_evolution::upgrade_day( *type ); };
     //This should only occur when a monster is created or upgraded to a new form
     if( upgrade_time < 0 ) {
         upgrade_time = next_upgrade_time();
@@ -618,7 +680,7 @@ void monster::try_upgrade( bool pin_time )
         }
         if( pin_time || type->age_grow > 0 ) {
             // offset by today, always true for growing creatures
-            upgrade_time += current_day;
+            upgrade_time += current_day();
         } else {
             // offset by starting season
             // TODO: revisit this and make it simpler
@@ -639,22 +701,28 @@ void monster::try_upgrade( bool pin_time )
             effective_upgrade_time = ( upgrade_time - original_grow_time ) + accelerated_grow_time;
         }
 
-        if( effective_upgrade_time > current_day ) {
+        if( effective_upgrade_time > current_day() ) {
             // not yet
             return;
         }
 
-        if( type->upgrade_into ) {
-            //If we upgrade into a blacklisted monster, treat it as though we are non-upgradeable
-            if( MonsterGroupManager::monster_is_blacklisted( type->upgrade_into ) ) {
+        //If we upgrade into a blacklisted monster, treat it as though we are non-upgradeable
+        if( type->upgrade_into && MonsterGroupManager::monster_is_blacklisted( type->upgrade_into ) ) {
+            return;
+        }
+        const mtype_id new_type = type->upgrade_into ? type->upgrade_into
+                                  : MonsterGroupManager::GetRandomMonsterFromGroup( type->upgrade_group );
+        if( new_type ) {
+            const auto target = monster_evolution::run_try_evolve_hooks( *this, new_type );
+            // A denied upgrade stays due, so it is tried again later.
+            if( !target || is_dead_state() ||
+                ( *target != new_type && MonsterGroupManager::monster_is_blacklisted( *target ) ) ) {
                 return;
             }
-            poly( type->upgrade_into );
-        } else {
-            const mtype_id &new_type = MonsterGroupManager::GetRandomMonsterFromGroup( type->upgrade_group );
-            if( new_type ) {
-                poly( new_type );
-            }
+            const auto day_before = current_day();
+            poly( *target );
+            // The new type can use the other clock, so move the due date to it.
+            upgrade_time += current_day() - day_before;
         }
 
         if( !upgrades ) {
@@ -955,7 +1023,7 @@ std::string monster::skin_name() const
 
 void monster::get_HP_Bar( nc_color &color, std::string &text ) const
 {
-    std::tie( text, color ) = ::get_hp_bar( hp, type->hp, true );
+    std::tie( text, color ) = ::get_hp_bar( hp, get_hp_max(), true );
 }
 
 std::pair<std::string, nc_color> monster::get_attitude() const
@@ -1160,6 +1228,84 @@ int monster::print_info( const catacurses::window &w, int vStart, int vLines, in
     return ++vStart;
 }
 
+namespace
+{
+
+/// Converts a petfood category id like "DOGFOOD" into a display name like "dog food".
+auto petfood_category_display_name( const std::string &category ) -> std::string
+{
+    std::string pretty;
+    pretty.reserve( category.size() + 1 );
+    for( const char c : category ) {
+        pretty += c == '_' ? ' ' : static_cast<char>( std::tolower( static_cast<unsigned char>( c ) ) );
+    }
+    const size_t food_pos = pretty.find( "food", 1 );
+    if( food_pos != std::string::npos ) {
+        pretty.insert( food_pos, " " );
+    }
+    return pretty;
+}
+
+/// Builds the "what it takes to tame and train this monster" text for the extended description.
+auto pet_requirements_description( const monster &mon ) -> std::string
+{
+    std::string ss;
+    const pet_food_data &petfood = mon.type->petfood;
+
+    std::vector<std::string> foods;
+    for( const std::string &category : petfood.food ) {
+        if( category != "NULL" ) {
+            foods.emplace_back( petfood_category_display_name( category ) );
+        }
+    }
+
+    if( foods.empty() ) {
+        ss += std::string( _( "It cannot be tamed." ) ) + "\n";
+        return ss;
+    }
+
+    ss += std::string( _( "<color_yellow>Taming</color> it requires:" ) ) + "\n";
+    ss += string_format( "  %s: %s\n", _( "Food" ),
+                         enumerate_as_string( foods, enumeration_conjunction::or_ ) );
+
+    if( !petfood.tamer_traits.empty() ) {
+        std::vector<std::string> trait_reqs;
+        for( const TraitSet &trait_set : petfood.tamer_traits ) {
+            trait_reqs.emplace_back( enumerate_as_string( trait_set.begin(), trait_set.end(),
+            []( const trait_id & trait ) { return trait.obj().name(); },
+            enumeration_conjunction::or_ ) );
+        }
+        ss += string_format( "  %s: %s\n", _( "Traits" ),
+                             enumerate_as_string( trait_reqs, enumeration_conjunction::and_ ) );
+    }
+
+    if( petfood.tame_min_skill > 0 ) {
+        ss += string_format( "  %s: %d\n", petfood.tame_skill->name(), petfood.tame_min_skill );
+    }
+
+    if( mon.type->pet_training && mon.type->pet_training->min_skill > 0 ) {
+        ss += "\n";
+        ss += std::string( _( "<color_yellow>Training</color> it requires:" ) ) + "\n";
+        ss += string_format( "  %s: %d\n", mon.type->pet_training->skill->name(),
+                             mon.type->pet_training->min_skill );
+        ss += "\n";
+    }
+
+    const auto pet_armors = item_controller->find( [&mon]( const itype & t ) {
+        return t.pet_armor && mon.type->bodytype == t.pet_armor->bodytype &&
+               mon.get_volume() >= t.pet_armor->min_vol && mon.get_volume() < t.pet_armor->max_vol;
+    } );
+    if( !pet_armors.empty() ) {
+        const itype *const example = *std::ranges::min_element( pet_armors, {},
+        []( const itype * t ) { return t->nname( 1 ).size(); } );
+        ss += string_format( _( "It can wear pet armor such as %s." ), example->nname( 1 ) ) + "\n";
+    }
+
+    return ss;
+}
+
+} // namespace
+
 std::string monster::extended_description() const
 {
     std::string ss;
@@ -1208,7 +1354,7 @@ std::string monster::extended_description() const
     }
 
     ss += "--\n";
-    const std::pair<std::string, nc_color> hp_bar = hp_description( hp, type->hp );
+    const std::pair<std::string, nc_color> hp_bar = hp_description( hp, get_hp_max() );
     ss += colorize( hp_bar.first, hp_bar.second ) + "\n";
 
     const std::pair<std::string, nc_color> speed_desc = speed_description(
@@ -1322,6 +1468,8 @@ std::string monster::extended_description() const
                              static_cast<int>( convert_weight( weight_capacity() ) ) );
     }
 
+    ss += pet_requirements_description( *this );
+
     if( training_level > 0 && type->pet_training ) {
         const auto training_adj = []( float ratio ) -> const std::string {
             if( ratio > 1.5f )
@@ -1376,7 +1524,9 @@ std::string monster::extended_description() const
 
         ss += string_format( _( "Upgrade Time: %1$d (turns left: %2$d) %3$s" ),
                              upgrade_time,
-                             to_turns<int>( time_duration::from_days( upgrade_time ) - current_time ),
+                             to_turns<int>( time_duration::from_days( upgrade_time ) - current_time -
+                                            ( type->age_grow > 0 ? 0_turns
+                                              : time_duration::from_days( monster_evolution::day_offset() ) ) ),
                              can_upgrade() ? "" : _( "<color_red>(can't upgrade)</color>" ) ) + "\n";
 
         if( baby_timer.has_value() ) {
@@ -1435,7 +1585,7 @@ bool monster::avoid_trap( const tripoint_bub_ms & /* pos */, const trap &tr ) co
     if( digging() || flies() ) {
         return true;
     }
-    return dice( 3, type->sk_dodge + 1 ) >= dice( 3, tr.get_avoidance() );
+    return dice( 3, static_cast<int>( get_dodge_base() + 1 ) ) >= dice( 3, tr.get_avoidance() );
 }
 
 bool monster::has_flag( const m_flag f ) const
@@ -1538,6 +1688,10 @@ int monster::sight_range( const int light_level ) const
     if( !can_see() || effect_cache[VISION_IMPAIRED] ||
         ( is_underwater() && !swims() && !has_flag( MF_AQUATIC ) && !digging() ) ) {
         return 1;
+    }
+    // The nemesis always finds the player, so it sees across the whole reality bubble.
+    if( is_nemesis() ) {
+        return g_max_view_distance;
     }
     static const int default_daylight = default_daylight_level();
     if( light_level == 0 ) {
@@ -1791,6 +1945,11 @@ Attitude monster::attitude_to( const Creature &other ) const
             // Zombies ignoring a feral survivor aren't quite the same as friendly
             // Ignore actually-friendly zombies/ferals but not other friendlies like reprogramed bots
             return Attitude::A_FRIENDLY;
+        } else if( g->u.has_trait( trait_THRESH_MYCUS ) &&
+                   ( ( friendly != 0 && m->type->in_species( FUNGUS ) ) ||
+                     ( m->friendly != 0 && type->in_species( FUNGUS ) ) ) ) {
+            // A mycus survivor's pets are accepted by wild fungus, and vice versa
+            return Attitude::A_FRIENDLY;
         } else if( ( friendly == 0 && m->friendly == 0 && faction_att == MFA_HATE ) ) {
             // Stuff that hates a specific faction will always attack that faction
             return Attitude::A_HOSTILE;
@@ -1861,8 +2020,21 @@ std::string io::enum_to_string<monster_attitude>( monster_attitude att )
 
 auto monster::attitude( const Character *u ) const -> monster_attitude
 {
-    if( const auto lua_attitude = get_lua_monster_attitude( *this, u ); lua_attitude ) {
-        return *lua_attitude;
+    // A Lua attitude function that causes attitude to be evaluated again — directly, or by
+    // calling use_special_attack(), whose actor resolves its target through attitude_to() —
+    // would recurse until the stack overflows. Serve the nested call from the stock rules.
+    // Gated on lua_attitude so ordinary monsters, which call this from the movement hot
+    // loop, pay the same single check they did before the guard existed.
+    if( type->lua_attitude ) {
+        if( evaluating_lua_attitude ) {
+            report_recursive_lua_attitude( *type->lua_attitude );
+        } else {
+            evaluating_lua_attitude = true;
+            const auto restore = on_out_of_scope( [this]() { evaluating_lua_attitude = false; } );
+            if( const auto lua_attitude = get_lua_monster_attitude( *this, u ); lua_attitude ) {
+                return *lua_attitude;
+            }
+        }
     }
 
     if( friendly != 0 ) {
@@ -2361,6 +2533,29 @@ bool monster::is_dead_state() const
     return hp <= 0;
 }
 
+bool monster::uncanny_dodge()
+{
+    if( !has_flag( MF_UNCANNY_DODGE ) ) {
+        return false;
+    }
+
+    const bool u_see_me = g->u.sees( *this );
+    if( x_in_y( get_dodge(), 10 ) ) {
+        if( u_see_me ) {
+            add_msg( _( "%s dodges… so fast!" ),
+                     disp_name( false, true ) );
+        }
+        mod_moves( -get_uncanny_dodge_cost() );
+        return true;
+    } else {
+        if( u_see_me ) {
+            add_msg( _( "%s tries to dodge but fails!" ),
+                     disp_name( false, true ) );
+        }
+        return false;
+    }
+}
+
 bool monster::block_hit( Creature *, bodypart_id &, damage_instance & )
 {
     return false;
@@ -2512,6 +2707,13 @@ void monster::melee_attack( Creature &target, float accuracy )
             add_msg( m_bad, _( "Something hits your %s." ),
                      bp_hit->accusative.translated() );
         }
+        // Deal radiation damage, bypass immunity since we broke through armor
+        if( has_flag( MF_IRRADIATED ) ) {
+            Character *ch = target.as_character();
+            if( ch != nullptr ) {
+                ch->irradiate( damage.total_damage(), true );
+            }
+        }
     } else {
         // No damage dealt
         if( u_see_me ) {
@@ -2540,6 +2742,13 @@ void monster::melee_attack( Creature &target, float accuracy )
             //~ 1$s is bodypart name in accusative, 2$s is armor name.
             add_msg( _( "Something hits your %1$s, but your %2$s protects you." ),
                      bp_hit->accusative.translated(), target.skin_name() );
+        }
+        // Radiation damage, armor negated attack so check if we're wearing radiation protection
+        if( has_flag( MF_IRRADIATED ) ) {
+            Character *ch = target.as_character();
+            if( ch != nullptr ) {
+                ch->irradiate( damage.total_damage(), false );
+            }
         }
     }
 
@@ -2640,7 +2849,7 @@ void monster::deal_projectile_attack( Creature *source, item *source_weapon,
 
 int monster::heal( const int delta_hp, bool overheal )
 {
-    const int maxhp = type->hp;
+    const int maxhp = get_hp_max();
     if( delta_hp <= 0 || ( hp >= maxhp && !overheal ) ) {
         return 0;
     }
@@ -2688,6 +2897,8 @@ void monster::apply_damage( Creature *source, item *source_weapon, item *source_
         }
 
         process_trigger( mon_trigger::HURT, 1 + ( dam / 3 ), attacker_faction );
+        // Getting hurt interrupts a meal.
+        remove_effect( effect_mon_feeding );
 
         if( source != nullptr && !aggro_character && !source->is_monster() && !source->is_fake() ) {
             trigger_character_aggro( "hurt" );
@@ -2748,6 +2959,8 @@ bool monster::move_effects( bool )
             }
         } else if( immediate_break ) {
             remove_effect( effect_tied );
+            remove_effect( effect_leashed );
+            remove_effect( effect_led_by_leash );
             if( tied_item ) {
                 if( u_see_me ) {
                     add_msg( _( "The %s easily slips out of its bonds." ), name() );
@@ -2774,6 +2987,8 @@ bool monster::move_effects( bool )
                 }
             }
             remove_effect( effect_tied );
+            remove_effect( effect_leashed );
+            remove_effect( effect_led_by_leash );
         }
         return false;
     }
@@ -3073,6 +3288,11 @@ int monster::get_grab_strength() const
     return type->grab_strength;
 }
 
+int monster::get_uncanny_dodge_cost() const
+{
+    return type->uncanny_dodge_cost;
+}
+
 float monster::fall_damage_mod() const
 {
     if( flies() ) {
@@ -3097,11 +3317,14 @@ float monster::fall_damage_mod() const
     return 0.0f;
 }
 
-int monster::impact( const int force, const tripoint_bub_ms &p )
+int monster::impact( int force, const tripoint_bub_ms &p )
 {
     if( force <= 0 ) {
         return force;
     }
+
+    // A zombie's only body part is torso, so multiply damage to it by 6 for parity with character::impact()
+    force *= 6;
 
     const float mod = fall_damage_mod();
     int total_dealt = 0;
@@ -3111,7 +3334,8 @@ int monster::impact( const int force, const tripoint_bub_ms &p )
         total_dealt += 10 * mod;
     }
 
-    const int bash_damage = std::max( 0.0f, force * mod - get_armor_bash( bodypart_id( "torso" ) ) );
+    const int bash_damage = std::max( 0.0f,
+                                      force * mod - ( get_armor_bash( bodypart_id( "torso" ) ) / 2 ) );
     apply_damage( nullptr, bodypart_id( "torso" ), bash_damage );
     total_dealt += force * mod;
 
@@ -3130,6 +3354,109 @@ void monster::reset_bonuses()
 void monster::reset_stats()
 {
     // Nothing here yet
+}
+
+auto monster::has_special_attack( const std::string &attack_id ) const -> bool
+{
+    return type->special_attacks.contains( attack_id ) && special_attacks.contains( attack_id );
+}
+
+auto monster::special_attack_ready( const std::string &attack_id ) const -> bool
+{
+    const auto attack = special_attacks.find( attack_id );
+    return type->special_attacks.contains( attack_id ) && attack != special_attacks.end() &&
+           attack->second.enabled && attack->second.cooldown == 0;
+}
+
+auto monster::use_special_attack( const std::string &attack_id ) -> bool
+{
+    // Actors reach into the map and into their target; a corpse must not act. This has to be
+    // is_dead(), not is_dead_state(): monster::die() only raises the dead flag, so an actor
+    // that kills outright without dealing damage (mattack::suicide) leaves hp positive. The
+    // stock scheduler is gated by the caller's is_dead() check, which one Lua AI call does
+    // not repeat, so an actor that kills this monster must not be followed by another.
+    if( is_dead() || !special_attack_ready( attack_id ) ) {
+        return false;
+    }
+    // One special attack per action, whoever spends it. Lua chooses which attack; the engine
+    // keeps the action economy, because an accidental second attack is silent in play while a
+    // refused deliberate one shows up immediately in testing.
+    if( special_attack_spent ) {
+        report_spent_special_attack( disp_name(), attack_id );
+        return false;
+    }
+    // An actor can re-enter Lua (an attitude function, an on-hit hook) which can call back
+    // into here. The cooldown is not reset until call() returns, so a nested call for the
+    // same attack would still look ready and recurse until the stack overflows.
+    if( dispatching_special_attack ) {
+        report_recursive_special_attack( disp_name(), attack_id );
+        return false;
+    }
+    dispatching_special_attack = true;
+    const auto restore = on_out_of_scope( [this]() { dispatching_special_attack = false; } );
+    // The actor may replace the runtime state through poly(), including the supplied ID.
+    const auto used_id = attack_id;
+    if( !type->special_attacks.at( used_id )->call( *this ) ) {
+        return false;
+    }
+    // The actor may have killed this monster outright (mattack::suicide, mattack::kamikaze).
+    // Leave the corpse's cooldowns alone; it will not act again.
+    if( !is_dead() && has_special_attack( used_id ) ) {
+        reset_special( used_id );
+    }
+    // Consume this action's special budget so the stock scheduler does not add a second
+    // attack on top of the one Lua picked. monster::move() clears it every action.
+    special_attack_spent = true;
+    return true;
+}
+
+auto monster::special_attack_ids() const -> std::vector<std::string>
+{
+    namespace ranges = std::ranges;
+    using namespace std::views;
+
+    // Hoisted out of the pipeline: an inline lambda there breaks astyle's continuation
+    // indent. See mongroup.cpp for the same pipeline shape without one.
+    const auto tracked = [this]( const auto & id ) { return special_attacks.contains( id ); };
+    // type->special_attacks is a std::map, so the result is already sorted by ID.
+    return type->special_attacks
+           | keys
+           | filter( tracked )
+           | ranges::to<std::vector<std::string>>();
+}
+
+auto monster::special_attack_enabled( const std::string &attack_id ) const -> bool
+{
+    const auto attack = special_attacks.find( attack_id );
+    return type->special_attacks.contains( attack_id ) && attack != special_attacks.end() &&
+           attack->second.enabled;
+}
+
+auto monster::set_special_attack_enabled( const std::string &attack_id, bool enabled ) -> void
+{
+    if( enabled ) {
+        enable_special( attack_id );
+    } else {
+        disable_special( attack_id );
+    }
+}
+
+auto monster::set_special_attack_cooldown( const std::string &attack_id, int turns ) -> void
+{
+    if( !has_special_attack( attack_id ) ) {
+        return;
+    }
+    set_special( attack_id, std::max( 0, turns ) );
+}
+
+auto monster::get_special_attack_cooldown( const std::string &attack_id ) const ->
+std::optional<int>
+{
+    const auto attack = special_attacks.find( attack_id );
+    if( !type->special_attacks.contains( attack_id ) || attack == special_attacks.end() ) {
+        return std::nullopt;
+    }
+    return attack->second.cooldown;
 }
 
 void monster::reset_special( const std::string &special_name )
@@ -3163,6 +3490,16 @@ void monster::disable_special( const std::string &special_name )
     const auto iter = special_attacks.find( special_name );
     if( iter != special_attacks.end() ) {
         iter->second.enabled = false;
+    } else {
+        debugmsg( "%s has no special attack %s", disp_name(), special_name );
+    }
+}
+
+void monster::enable_special( const std::string &special_name )
+{
+    const auto iter = special_attacks.find( special_name );
+    if( iter != special_attacks.end() ) {
+        iter->second.enabled = true;
     } else {
         debugmsg( "%s has no special attack %s", disp_name(), special_name );
     }
@@ -3261,6 +3598,12 @@ void monster::process_turn()
 
         local_attack_data.cooldown = std::max( 0, local_attack_data.cooldown -
                                                action_time_scale::calendar_turns_this_tick() );
+    }
+    // A player-held monster must be released after any separation, including teleportation.
+    const auto &you = get_avatar();
+    if( has_effect( effect_grabbed ) &&
+        ( bub_pos().z() != you.bub_pos().z() || square_dist( bub_pos(), you.bub_pos() ) > 1 ) ) {
+        remove_effect( effect_grabbed );
     }
     // Persist grabs as long as there's an adjacent target.
     if( has_effect( effect_grabbing ) ) {
@@ -3933,9 +4276,10 @@ void monster::process_effects_internal()
         const float light = g->m.ambient_light_at( bub_pos() );
         add_msg( m_debug, _( "%1$s local light level: %2$s" ), name(), light );
         // Requires standing in a properly dark tile, scales as it gets darker
-        if( light < 11.0f && one_in( 2 ) && hp < type->hp ) {
+        if( light < 11.0f && one_in( 2 ) && hp < get_hp_max() ) {
             // Regen will max out at 50 at 6.0 light (barely able to craft), or top off to max HP
-            int dark_regen_amount = std::min( static_cast<int>( 110.0f - ( light * 10.0f ) ), type->hp - hp );
+            int dark_regen_amount = std::min( static_cast<int>( 110.0f - ( light * 10.0f ) ),
+                                              get_hp_max() - hp );
             dark_regen_amount = std::min( dark_regen_amount, 50 );
             heal( round( dark_regen_amount ) );
             if( dark_regen_amount > 0 && g->u.sees( *this ) ) {
@@ -3947,7 +4291,7 @@ void monster::process_effects_internal()
 
     // Monster will regen morale and aggression if it is on max HP
     // It regens more morale and aggression if is currently fleeing.
-    if( type->regen_morale && hp >= type->hp ) {
+    if( type->regen_morale && hp >= get_hp_max() ) {
         if( is_fleeing( g->u ) ) {
             morale = type->morale;
             // Don't restore global anger for FACTION_MEMORY monsters
@@ -4007,6 +4351,18 @@ bool monster::make_fungus()
     const std::string old_name = name();
     poly( type->fungalize_into );
 
+    // A fungalized pet only stays loyal to a mycus survivor; otherwise it
+    // reverts to a wild fungus hostile to the player.
+    if( friendly != 0 && !g->u.has_trait( trait_THRESH_MYCUS ) &&
+        !g->u.has_trait( trait_MYCUS_FRIEND ) ) {
+        friendly = 0;
+        remove_effect( effect_pet );
+        get_mapbuffer().creature_tracker().update_faction( *this );
+        if( g->u.sees( bub_pos() ) ) {
+            add_msg( m_warning, _( "The %s turns on you!" ), name() );
+        }
+    }
+
     if( g->u.sees( bub_pos() ) ) {
         add_msg( m_info, _( "The spores transform %1$s into a %2$s!" ),
                  old_name, name() );
@@ -4017,6 +4373,10 @@ bool monster::make_fungus()
 
 void monster::make_friendly()
 {
+    // Permanently friendly monsters must not be downgraded to a temporary countdown.
+    if( friendly < 0 ) {
+        return;
+    }
     unset_dest();
     friendly = rng( 5, 30 ) + rng( 0, 20 );
 }
@@ -4196,7 +4556,7 @@ void monster::init_from_item( const item &itm )
 
         // HP can be 0 or less, in this case revive_corpse will just deactivate the corpse
         if( hp > 0 && type->has_flag( MF_REVIVES_HEALTHY ) ) {
-            hp = type->hp;
+            hp = get_hp_max();
             set_speed_base( type->speed );
         }
         const std::string up_time = itm.get_var( "upgrade_time" );
@@ -4218,7 +4578,7 @@ detached_ptr<item> monster::to_item() const
     }
     // Birthday is wrong, but the item created here does not use it anyway (I hope).
     detached_ptr<item> result = item::spawn( type->revert_to_itype, calendar::turn );
-    const int damfac = std::max( 1, ( result->max_damage() + 1 ) * hp / type->hp );
+    const int damfac = std::max( 1, ( result->max_damage() + 1 ) * hp / get_hp_max() );
     result->set_damage( std::max( 0, ( result->max_damage() + 1 ) - damfac ) );
     // If we have a nickname, save it via the item's label
     if( !unique_name.empty() ) {
@@ -4423,20 +4783,28 @@ void monster::hear_sound( const sound_event &source, const short heard_vol, cons
     int target_y = source.origin.y() + rng( -max_error, max_error );
     // Allowing for z level error would cause consistant issues with monsters trying to path into solid rock.
 
-    // A goodhearing monster will follow a heard_sound of 100dB for 26 turns (10 + 16).
-    // We take in mdB, 100ths of a decibel and divide by 1000 to get our follow for turn value.
-    // If we are reinforcing a sound source, we will follow said sound for an additional 30 turns.
-    const short wander_turns = std::ceil( ( heard_vol * 0.001 ) + ( goodhearing ? 16 : 4 ) ) +
-                               ( reinforce_source ? 30 : 0 );
+    // Follow turns after arrival: heard dB / 10 + 4, or + 16 with GOODHEARING (26 at 100 dB).
+    // heard_vol unit: mdB (1/100 dB), so heard_vol * 0.001 = dB / 10.
+    // Add 30 turns for a reinforced source.
+    const auto urge = static_cast<int>( std::ceil( ( heard_vol * 0.001 ) +
+                                        ( goodhearing ? 16 : 4 ) ) ) +
+                      ( reinforce_source ? 30 : 0 );
+    // Compare turns left after arrival, to keep a louder near sound over a quieter far one.
+    const auto follow = [&]( const tripoint_bub_ms & dest ) {
+        if( urge > wandf - rl_dist( bub_pos(), wander_pos ) ) {
+            wander_pos = dest;
+            wandf = rl_dist( bub_pos(), dest ) + urge;
+        }
+    };
 
     process_trigger( mon_trigger::SOUND, ( heard_vol * 0.001 ) );
     if( morale >= 0 && anger >= 10  && !afraid_of_source ) {
 
-        wander_to( tripoint_bub_ms( target_x, target_y, source.origin.z() ), wander_turns );
+        follow( tripoint_bub_ms( target_x, target_y, source.origin.z() ) );
     } else if( morale < 0 || afraid_of_source ) {
         // Monsters afraid of sound should not go towards sound
-        wander_to( tripoint_bub_ms( 2 * bub_pos().x() - target_x, 2 * bub_pos().y() - target_y,
-                                    2 * bub_pos().z() - source.origin.z() ), wander_turns );
+        follow( tripoint_bub_ms( 2 * bub_pos().x() - target_x, 2 * bub_pos().y() - target_y,
+                                 2 * bub_pos().z() - source.origin.z() ) );
     }
 }
 
@@ -4489,6 +4857,34 @@ void monster::on_load()
     } );
 }
 
+namespace
+{
+
+/// Hazards this monster refuses to step on, derived the same way
+/// `monster::will_move_to()` gates single steps (monmove.cpp). Route planning
+/// uses this so paths lead around such tiles instead of through them: a path
+/// through a refused tile would be rejected step by step, leaving the monster
+/// stalled in front of the hazard.
+struct hazard_avoidance {
+    bool sharp = false;
+    bool traps = false;
+};
+
+auto hazard_avoidance_for( const monster &mon ) -> hazard_avoidance
+{
+    const bool avoids_danger = mon.has_flag( MF_AVOID_DANGER_1 ) ||
+                               mon.has_flag( MF_AVOID_DANGER_2 );
+    // Mirrors the sharp-terrain check in will_move_to(): the flag, no tiny or
+    // flying immunity, and not while attacking the player.
+    const bool sharp = avoids_danger && mon.type->size != creature_size::tiny &&
+                       !mon.flies() && mon.attitude( &g->u ) != MATT_ATTACK;
+    // Mirrors the trap check in will_move_to(): MF_AVOID_DANGER_2 plus sight.
+    const bool traps = mon.has_flag( MF_AVOID_DANGER_2 ) && mon.has_flag( MF_SEES );
+    return hazard_avoidance{ .sharp = sharp, .traps = traps };
+}
+
+} // namespace
+
 const pathfinding_settings &monster::get_legacy_pathfinding_settings() const
 {
     return !effect_cache[PATHFINDING_OVERRIDE] ?
@@ -4497,12 +4893,38 @@ const pathfinding_settings &monster::get_legacy_pathfinding_settings() const
 
 }
 
+auto monster::get_legacy_pathfinding_settings_avoiding_hazards() const -> pathfinding_settings
+{
+    auto settings = get_legacy_pathfinding_settings();
+    const auto hazards = hazard_avoidance_for( *this );
+    settings.avoid_sharp = settings.avoid_sharp || hazards.sharp;
+    settings.avoid_traps = settings.avoid_traps || hazards.traps;
+    settings.can_fly = flies();
+    return settings;
+}
+
 std::pair<PathfindingSettings, RouteSettings> monster::get_pathfinding_pair()
 const
 {
-    return !effect_cache[PATHFINDING_OVERRIDE] ?
-           std::make_pair( type->path_settings, type->route_settings ) :
-           std::make_pair( type->path_settings_buffed, type->route_settings_buffed );
+    auto result = !effect_cache[PATHFINDING_OVERRIDE] ?
+                  std::make_pair( type->path_settings, type->route_settings ) :
+                  std::make_pair( type->path_settings_buffed, type->route_settings_buffed );
+    const auto hazards = hazard_avoidance_for( *this );
+    if( hazards.sharp ) {
+        result.first.sharp_terrain_cost = INFINITY;
+    }
+    if( hazards.traps ) {
+        result.first.trap_cost = INFINITY;
+    }
+    // will_move_to() still lets a monster step off a hazard, so its own tile must stay routable
+    const auto &here = g->m;
+    const auto on_sharp = std::isinf( result.first.sharp_terrain_cost ) &&
+                          here.has_flag( TFLAG_SHARP, bub_pos() );
+    const auto on_trap = std::isinf( result.first.trap_cost ) && !here.tr_at( bub_pos() ).is_benign();
+    if( on_sharp || on_trap ) {
+        result.first.hazard_exempt_tile = abs_pos();
+    }
+    return result;
 
 }
 

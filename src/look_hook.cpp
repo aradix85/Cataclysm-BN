@@ -1,6 +1,6 @@
 #include "look_hook.h"
 
-#include "catalua_coord.h"
+#include "catalua/catalua_coord.h"
 #include "catalua_hooks.h"
 #include "catalua_sol.h"
 #include "map/map.h"

@@ -53,7 +53,7 @@
       "registered": 3
     },
     "DEFAULTMODE": {
-      "bound": 130,
+      "bound": 131,
       "registered": 18
     },
     "DEFENSE_SETUP": {
@@ -125,7 +125,7 @@
       "registered": 19
     },
     "INVENTORY_ITEM": {
-      "bound": 23,
+      "bound": 24,
       "registered": 7
     },
     "ITEM_ACTIONS": {
@@ -260,6 +260,10 @@
       "bound": 2,
       "registered": 8
     },
+    "PERKS": {
+      "bound": 0,
+      "registered": 8
+    },
     "PICKUP": {
       "bound": 9,
       "registered": 16
@@ -369,19 +373,25 @@
     "on_action": 1,
     "on_add_msg": 1,
     "on_advanced_inventory": 1,
+    "on_character_consume": 1,
     "on_character_death": 2,
     "on_character_display_skill_action": 1,
     "on_character_display_skill_info": 1,
     "on_character_effect": 1,
     "on_character_effect_added": 1,
     "on_character_effect_removed": 1,
+    "on_character_get_consume_values": 1,
     "on_character_item_takeoff": 1,
     "on_character_item_wear": 1,
     "on_character_reset_stats": 1,
+    "on_character_try_consume": 1,
     "on_character_try_move": 2,
     "on_character_try_takeoff": 1,
     "on_character_try_wear": 1,
+    "on_character_unwield": 1,
     "on_character_wake_up": 1,
+    "on_character_wield": 1,
+    "on_construction_complete": 1,
     "on_control_npc": 1,
     "on_craft_result": 2,
     "on_creature_attacked_by_character": 2,
@@ -395,7 +405,7 @@
     "on_debugmsg": 1,
     "on_description": 1,
     "on_dialogue_end": 1,
-    "on_dialogue_option": 1,
+    "on_dialogue_option": 2,
     "on_dialogue_start": 1,
     "on_direction_prompt": 1,
     "on_elevator_try_use": 1,
@@ -416,11 +426,12 @@
     "on_mon_effect_added": 1,
     "on_mon_effect_removed": 1,
     "on_monster_do_turn": 1,
-    "on_monster_examine_menu_entry": 1,
-    "on_monster_get_examine_menu_entries": 1,
+    "on_monster_examine_menu_entry": 2,
+    "on_monster_get_examine_menu_entries": 2,
     "on_monster_loaded": 1,
     "on_monster_spawn": 6,
     "on_monster_tame": 1,
+    "on_monster_try_evolve": 1,
     "on_monster_try_move": 1,
     "on_morale": 1,
     "on_nearby_items": 1,
@@ -521,6 +532,7 @@
     "organize": "opens a screen",
     "pause": "opens a screen",
     "peek": "speaks, opens a screen",
+    "perks": "opens a screen",
     "pick_style": "opens a screen",
     "pickup": "speaks, opens a screen",
     "pickup_all": "speaks, opens a screen",

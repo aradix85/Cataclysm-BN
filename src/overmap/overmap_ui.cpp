@@ -19,17 +19,18 @@
 #include "distribution_grid.h"
 #include "enums.h"
 #include "game.h"
+#include "game/mission.h"
+#include "game/world_type.h"
 #include "game_constants.h"
 #include "game_ui.h"
 #include "hash_utils.h"
 #include "input.h"
 #include "int_id.h"
-#include "line.h"
 #include "map/map.h"
 #include "map/mapbuffer.h"
 #include "map_iterator.h"
+#include "math/line.h"
 #include "messages.h"
-#include "mission.h"
 #include "mongroup.h"
 #include "note_label_utils.h"
 #include "npc.h"
@@ -48,22 +49,21 @@
 #include "rng.h"
 #include "sdltiles.h"
 #include "sounds.h"
-#include "string_formatter.h"
-#include "string_id.h"
 #include "string_input_popup.h"
-#include "string_utils.h"
 #include "translations.h"
 #include "type_id.h"
 #include "ui.h"
 #include "ui_manager.h"
 #include "uistate.h"
 #include "units.h"
+#include "utils/string_formatter.h"
+#include "utils/string_id.h"
+#include "utils/string_utils.h"
 #include "vehicle/vehicle.h"
 #include "vehicle/vehicle_part.h"
 #include "vehicle/vpart_position.h"
 #include "weather/weather.h"
 #include "weather/weather_gen.h"
-#include "world_type.h"
 
 #include <algorithm>
 #include <array>
@@ -353,11 +353,8 @@ auto get_weather_at_point(const point_abs_omt& pos) -> weather_type_id {
     }
     auto iter = weather_cache.find(pos);
     if (iter == weather_cache.end()) {
-        // TODO: fix point types
-        tripoint_abs_omt pos_z(pos, OVERMAP_HEIGHT);
-        const auto& wgen = ACTIVE_OVERMAP_BUFFER.get_settings(pos_z).weather;
-        auto weather = wgen.get_weather_conditions(
-            project_to<coords::ms>(pos_z), calendar::turn, g->get_seed());
+        const auto pos_z = tripoint_abs_omt(pos, OVERMAP_HEIGHT);
+        const auto weather = current_weather(project_to<coords::ms>(pos_z), calendar::turn);
         iter = weather_cache.insert(std::make_pair(pos, weather)).first;
     }
     return iter->second;

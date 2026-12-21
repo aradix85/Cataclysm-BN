@@ -398,6 +398,8 @@ src/
 
 ## Build and Test
 
+When changing Lua doc generators, type all helper parameters with `---@param` and annotate table shapes, including nested helpers and anonymous callbacks. Rerun the workspace Lua checker after the last annotation edit even if generated output is unchanged; new source diagnostics are regressions.
+
 ```sh
 # Build
 cmake --build --preset linux-full --target cataclysm-bn-tiles
@@ -459,8 +461,8 @@ player:add_msg("Hello from Lua!")
 
 ## Key References
 
-- **Integration Docs**: `docs/en/mod/lua/explanation/lua_integration.md`
-- **Style Guide**: `docs/en/mod/lua/explanation/lua_style.md`
+- **Integration Docs**: `docs/en/dev/code/lua_integration.md`
+- **Style Guide**: `docs/en/mod/lua/lua_style.md`
 - **Luna System**: `src/catalua_luna.h`
 - **Examples**: `src/catalua_bindings_creature.cpp`, `src/catalua_bindings_item.cpp`
 - **Sol2 Docs**: https://sol2.readthedocs.io/

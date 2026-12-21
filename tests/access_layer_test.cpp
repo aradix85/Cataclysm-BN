@@ -1,7 +1,7 @@
 #include "access_layer.h"
 #include "catalua.h"
 #include "catalua_hooks.h"
-#include "catalua_impl.h"
+#include "catalua/catalua_impl.h"
 #include "catalua_sol.h"
 #include "catch/catch.hpp"
 #include "mod_manager.h"

@@ -1,7 +1,7 @@
 #include "move_hook.h"
 
 #include "avatar.h"
-#include "catalua_coord.h"
+#include "catalua/catalua_coord.h"
 #include "catalua_hooks.h"
 #include "catalua_sol.h"
 

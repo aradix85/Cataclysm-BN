@@ -15,8 +15,8 @@
 #include "color.h"
 #include "coordinates.h"
 #include "memory_fast.h"
-#include "point.h"
-#include "string_id.h"
+#include "math/point.h"
+#include "utils/string_id.h"
 #include "type_id.h"
 
 class JsonIn;
@@ -30,6 +30,7 @@ struct construction;
 using faction_id = string_id<faction>;
 static const faction_id your_fac( "your_followers" );
 const std::string type_fac_hash_str = "__FAC__";
+const std::string type_dim_hash_str = "__DIM__";
 
 class zone_type
 {
@@ -51,8 +52,6 @@ class zone_type
         std::string desc() const;
         auto color() const -> nc_color;
 
-        static void reset_zones();
-        static void load_zones( const JsonObject &jo, const std::string &src );
         void load( const JsonObject &jo, const std::string & );
         /**
          * All spells in the game.
@@ -263,6 +262,7 @@ class zone_data
         bool invert;
         bool enabled;
         bool is_vehicle;
+        dimension_id dim_id;
         tripoint_abs_ms start;
         tripoint_abs_ms end;
         shared_ptr_fast<zone_options> options;
@@ -273,6 +273,7 @@ class zone_data
             invert = false;
             enabled = false;
             is_vehicle = false;
+            dim_id = dimension_id();
             start = tripoint_abs_ms::zero();
             end = tripoint_abs_ms::zero();
             options = nullptr;
@@ -288,6 +289,7 @@ class zone_data
             invert = _invert;
             enabled = _enabled;
             is_vehicle = false;
+            dim_id = dimension_id();
             start = _start;
             end = _end;
 
@@ -307,9 +309,16 @@ class zone_data
                            bool manual = true );
         void set_enabled( bool enabled_arg );
         void set_is_vehicle( bool is_vehicle_arg );
+        void set_dimension( const dimension_id &dim_id_arg ) {
+            dim_id = dim_id_arg;
+        }
 
+        static std::string make_type_hash( const zone_type_id &_type, const faction_id &_fac,
+                                           const dimension_id &_dim ) {
+            return _type.c_str() + type_fac_hash_str + _fac.c_str() + type_dim_hash_str + _dim.c_str();
+        }
         static std::string make_type_hash( const zone_type_id &_type, const faction_id &_fac ) {
-            return _type.c_str() + type_fac_hash_str + _fac.c_str();
+            return make_type_hash( _type, _fac, dimension_id() );
         }
         static zone_type_id unhash_type( const std::string &hash_type ) {
             size_t end = hash_type.find( type_fac_hash_str );
@@ -324,8 +333,11 @@ class zone_data
         const faction_id &get_faction() const {
             return faction;
         }
+        const dimension_id &get_dimension() const { // *NOPAD*
+            return dim_id;
+        }
         std::string get_type_hash() const {
-            return make_type_hash( type, faction );
+            return make_type_hash( type, faction, dim_id );
         }
         const zone_type_id &get_type() const {
             return type;
@@ -411,6 +423,8 @@ class zone_manager
                                        zone_data &new_zone );
 
         bool remove( zone_data &zone );
+        /// Remove and save a dimension's zones; leave them intact if saving fails.
+        auto remove_dimension_zones( const dimension_id &dim_id ) -> bool;
 
         unsigned int size() const {
             return zones.size();
@@ -432,10 +446,32 @@ class zone_manager
         std::unordered_set<tripoint_abs_ms> get_near( const zone_type_id &type,
                 const tripoint_abs_ms &where,
                 int range = MAX_DISTANCE, const item *it = nullptr, const faction_id &fac = your_fac ) const;
+        /// Zone tiles that get_near looks for.
+        struct near_search {
+            zone_type_id type;
+            tripoint_abs_ms where;
+            int range = MAX_DISTANCE;
+            /// Skip custom loot zones whose filter rejects this item.
+            const item *it = nullptr;
+            faction_id fac = your_fac;
+            /// Also return tiles on other z-levels within @ref range.
+            bool any_z = false;
+            /// Removes tiles from the tiles found, for example tiles that a character cannot walk to.
+            std::function < auto( std::unordered_set<tripoint_abs_ms> & ) -> void > prune;
+        };
+        auto get_near( const near_search &search ) const -> std::unordered_set<tripoint_abs_ms>;
+        /// Returns true when get_near would find a tile.
+        auto has_near( const near_search &search ) const -> bool;
+    private:
+        auto is_near( const near_search &search, const tripoint_abs_ms &point ) const -> bool;
+    public:
         std::optional<tripoint_abs_ms> get_nearest( const zone_type_id &type, const tripoint_abs_ms &where,
                 int range = MAX_DISTANCE, const faction_id &fac = your_fac ) const;
         zone_type_id get_near_zone_type_for_item( const item &it, const tripoint_abs_ms &where,
                 int range = MAX_DISTANCE ) const;
+        /// Returns the first loot zone type for the item that has a tile in search.
+        /// Ignores the type and the item of search.
+        auto get_near_zone_type_for_item( const item &it, const near_search &search ) const -> zone_type_id;
         std::vector<zone_data> get_zones( const zone_type_id &type, const tripoint_abs_ms &where,
                                           const faction_id &fac = your_fac ) const;
         const zone_data *get_zone_at( const tripoint_abs_ms &where ) const;

@@ -1,12 +1,12 @@
 #include "advanced_inventory_hook.h"
 
-#include "advanced_inv_listitem.h"
+#include "game/advanced_inv_listitem.h"
 #include "advanced_inv_pane.h"
 #include "catalua_hooks.h"
 #include "catalua_sol.h"
 #include "item.h"
 #include "item_category.h"
-#include "string_formatter.h"
+#include "utils/string_formatter.h"
 #include "vehicle/vehicle.h"
 
 namespace cata

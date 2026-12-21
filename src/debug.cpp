@@ -1,4 +1,5 @@
 #include "debug.h"
+#include "debug_log_capture.h"
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,7 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <sys/stat.h>
 #include <type_traits>
 #include <utility>
@@ -35,7 +37,7 @@
 #include "cursesdef.h"
 #include "debug_hook.h"
 #include "enum_bitset.h"
-#include "enum_conversions.h"
+#include "utils/enum_conversions.h"
 #include "filesystem.h"
 #include "get_version.h"
 #include "input.h"
@@ -43,9 +45,9 @@
 #include "mod_manager.h"
 #include "options.h"
 #include "output.h"
-#include "path_info.h"
-#include "point.h"
-#include "string_utils.h"
+#include "utils/path_info.h"
+#include "math/point.h"
+#include "utils/string_utils.h"
 #include "translations.h"
 #include "type_id.h"
 #include "ui_manager.h"
@@ -82,7 +84,7 @@
 #endif
 
 #if defined(TILES)
-#include "sdl_wrappers.h"
+#include "sdl/sdl_wrappers.h"
 #endif // TILES
 
 #if defined(__ANDROID__)
@@ -116,6 +118,12 @@ static std::atomic<bool> error_observed = false;
  * header + message body + newline are never interleaved across threads.
  */
 static std::mutex g_debug_log_mutex;
+
+namespace
+{
+auto capturing_errors = false;
+auto captured_errors = std::ostringstream {};
+} // namespace
 
 /** If true, debug messages will be captured,
  * used to test debugmsg calls in the unit tests
@@ -219,6 +227,26 @@ std::string capture_debugmsg::dmsg()
 capture_debugmsg::~capture_debugmsg()
 {
     capturing = false;
+}
+
+auto capture_debug_errors_during( const std::function < auto() -> void > &function ) -> std::string
+{
+    {
+        const auto lock = std::lock_guard<std::mutex>( g_debug_log_mutex );
+        if( capturing_errors ) {
+            throw std::logic_error( "Nested error log capture" );
+        }
+        captured_errors.str( "" );
+        captured_errors.clear();
+        capturing_errors = true;
+    }
+    const auto restore_capture = on_out_of_scope( []() {
+        const auto lock = std::lock_guard<std::mutex>( g_debug_log_mutex );
+        capturing_errors = false;
+    } );
+    function();
+    const auto lock = std::lock_guard<std::mutex>( g_debug_log_mutex );
+    return captured_errors.str();
 }
 
 bool debug_has_error_been_observed()
@@ -338,10 +366,11 @@ static void debug_error_prompt(
                                     , _( "Press <color_white>C</color> (or <color_white>c</color>) to copy this message to the clipboard." )
 #endif // TILES
                                 );
+    auto copy_status = std::string{};
     ui.on_redraw( [&]( const ui_adaptor & ) {
         catacurses::erase();
         fold_and_print( catacurses::stdscr, point_zero, getmaxx( catacurses::stdscr ), c_light_red,
-                        "%s", message );
+                        "%s%s", message, copy_status );
         wnoutrefresh( catacurses::stdscr );
     } );
 
@@ -359,11 +388,17 @@ static void debug_error_prompt(
 
     for( bool stop = false; !stop && !dont_debugmsg; ) {
         ui_manager::redraw();
-        switch( inp_mngr.get_input_event().get_first_input() ) {
+        const auto event = inp_mngr.get_input_event();
+        switch( event.get_first_input() ) {
 #if defined(TILES)
             case 'c':
             case 'C':
-                SDL_SetClipboardText( formatted_report.c_str() );
+                if( event.type == input_event_t::keyboard ) {
+                    copy_status = SDL_SetClipboardText( formatted_report.c_str() )
+                                  ? _( "\n Copied to clipboard." )
+                                  : string_format( _( "\n Could not copy to clipboard: %s" ), SDL_GetError() );
+                    ui.invalidate_ui();
+                }
                 break;
 #endif // TILES
             case 'i':
@@ -1575,6 +1610,10 @@ detail::DebugLogGuard detail::realDebugLog( DL lev, DC cl, const char *filename,
         const char *line, const char *funcname )
 {
     if( lev == DL::Error ) {
+        auto lock = std::unique_lock<std::mutex>( g_debug_log_mutex );
+        if( capturing_errors ) {
+            return DebugLogGuard( captured_errors, std::move( lock ) );
+        }
         error_observed = true;
     }
 

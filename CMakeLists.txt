@@ -30,7 +30,11 @@ cmake_dependent_option(DYNAMIC_ATLAS
     "Enable dynamic atlas generation" ON
     TILES OFF
 )
-option(CURSES "Build curses version." "ON")
+if (TILES)
+    option(CURSES "Build curses version." "OFF")
+else ()
+    option(CURSES "Build curses version." "ON")
+endif ()
 option(SOUND "Support for in-game sounds & music." "OFF")
 option(BACKTRACE "Support for printing stack backtraces on crash" "ON")
 option(LIBBACKTRACE "Print backtrace with libbacktrace." "OFF")
@@ -54,16 +58,9 @@ set(LANGUAGES "" CACHE STRING
 option(DYNAMIC_LINKING
         "Use dynamic linking. Or use static to remove MinGW dependency instead." "ON")
 option(USE_UNITY_BUILD "Use unity build." "OFF")
-option(JSON_FORMAT "Build JSON formatter" "OFF")
 option(CATA_CCACHE "Try to find and build with ccache" "ON")
 option(TESTS "Compile Cata's tests" "ON")
-find_program(DENO_BINARY deno)
-if(DENO_BINARY)
-    set(LUA_DOCS_DEFAULT ON)
-else()
-    set(LUA_DOCS_DEFAULT OFF)
-endif()
-option(LUA_DOCS_ON_BUILD "Generate Lua reference/annotations after building cataclysm-bn-tiles (requires deno)." ${LUA_DOCS_DEFAULT})
+option(LUA_DOCS_ON_BUILD "Generate CLI and Lua reference docs after building cataclysm-bn-tiles." ON)
 option(CATA_CLANG_TIDY_PLUGIN "Build Cata's custom clang-tidy plugin" "OFF")
 option(USE_TRACY "Use Tracy profiler" "OFF")
 set(TRACY_VERSION "" CACHE STRING "Tracy version to fetch when source fallback is used")
@@ -113,8 +110,11 @@ git_describe(GIT_VERSION --tags --always --match "[0-9A-Z]*.[0-9A-Z]*")
 if (NOT "${GIT_VERSION}" MATCHES "GIT-NOTFOUND")
     string(REPLACE "-NOTFOUND" "" GIT_VERSION ${GIT_VERSION})
     string(TIMESTAMP _timestamp %Y-%m-%d-%H%M)
-    file(WRITE ${CMAKE_SOURCE_DIR}/src/version.h
-         "// NOLINT(cata-header-guard)\n\#define VERSION \"${GIT_VERSION}\"\n\#define BUILD_TIMESTAMP \"${_timestamp}\"\n")
+    string(TIMESTAMP _build_date %Y-%m-%d)
+    # Rewrite version.h only for a new version or date. The game shows only the date, and a rewrite forces a relink.
+    file(CONFIGURE OUTPUT ${CMAKE_SOURCE_DIR}/src/version.h
+         CONTENT "// NOLINT(cata-header-guard)\n\#define VERSION \"@GIT_VERSION@\"\n\#define BUILD_TIMESTAMP \"@_build_date@\"\n"
+         @ONLY)
     message(STATUS "${PROJECT_NAME} build version is: ${GIT_VERSION}")
     add_definitions(-DGIT_VERSION)
 
@@ -201,11 +201,6 @@ else ()
             "Git binary not found. Build version will be set to NULL. \
             Install Git package or use -DGIT_BINARY to set path to git binary.")
     endif ()
-endif ()
-
-# Can't compile curses and tiles build's at same time
-if (TILES)
-    set(CURSES OFF)
 endif ()
 
 if (TILES OR CURSES OR SOUND)
@@ -415,6 +410,9 @@ if (CATA_SDL)
                     EXCLUDE_FROM_ALL
             )
             FetchContent_MakeAvailable(SDL3)
+            # SDL compiles with a PCH. Clang writes a timestamp into it, so ccache misses every SDL file on every build.
+            target_compile_options(SDL3-shared PRIVATE
+                    "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:SHELL:-Xclang -fno-pch-timestamp>")
             if (DYNAMIC_LINKING)
                 install(TARGETS SDL3-shared DESTINATION lib)
             endif ()
@@ -447,76 +445,7 @@ if (CATA_SDL)
 
     if (NOT SHADERCROSS_EXE AND BUILD_SHADERCROSS AND NOT APPLE)
         message(STATUS "Installing SDL_shadercross from Source")
-        FetchContent_Declare(
-                SDL3_SHADERCROSS
-                GIT_REPOSITORY https://github.com/libsdl-org/SDL_shadercross.git
-                GIT_TAG main
-                GIT_SHALLOW TRUE
-                GIT_SUBMODULES_RECURSE TRUE
-        )
-        FetchContent_GetProperties(SDL3_SHADERCROSS)
-        if (NOT sdl3_shadercross_POPULATED)
-            cmake_policy(PUSH)
-            if (POLICY CMP0169)
-                cmake_policy(SET CMP0169 OLD)
-            endif ()
-            FetchContent_Populate(SDL3_SHADERCROSS)
-            cmake_policy(POP)
-        endif ()
-
-        set(SHADERCROSS_DXC_ROOT "${sdl3_shadercross_BINARY_DIR}/DirectXShaderCompiler-binaries")
-        set(DXC_ROOT "${SHADERCROSS_DXC_ROOT}")
-        include("${sdl3_shadercross_SOURCE_DIR}/build-scripts/download-prebuilt-DirectXShaderCompiler.cmake")
-        set(DirectXShaderCompiler_ROOT "${SHADERCROSS_DXC_ROOT}")
-        if ("${CMAKE_SYSTEM_NAME}" STREQUAL "Linux")
-            set(DirectXShaderCompiler_INCLUDE_PATH "${SHADERCROSS_DXC_ROOT}/linux/include/dxc")
-            set(DirectXShaderCompiler_dxcompiler_LIBRARY "${SHADERCROSS_DXC_ROOT}/linux/lib/libdxcompiler.so")
-            set(DirectXShaderCompiler_dxil_LIBRARY "${SHADERCROSS_DXC_ROOT}/linux/lib/libdxil.so")
-        endif ()
-
-        set(CATA_SAVED_CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
-        set(CATA_SAVED_CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-        set(CATA_SAVED_CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
-        set(CMAKE_C_FLAGS "")
-        set(CMAKE_CXX_FLAGS "")
-        set(CMAKE_CXX_FLAGS_DEBUG "")
-
-        set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-        set(SPIRV_CROSS_SKIP_INSTALL ON)
-        set(SPIRV_CROSS_CLI OFF)
-        set(SPIRV_CROSS_ENABLE_TESTS OFF)
-        set(SPIRV_CROSS_STATIC ON)
-        set(SPIRV_CROSS_SHARED OFF)
-        set(SPIRV_CROSS_FORCE_PIC ON)
-        add_subdirectory(
-                "${sdl3_shadercross_SOURCE_DIR}/external/SPIRV-Cross"
-                "${sdl3_shadercross_BINARY_DIR}/external/SPIRV-Cross"
-                EXCLUDE_FROM_ALL)
-        if (TARGET spirv-cross-c AND NOT TARGET spirv_cross_c)
-            add_library(spirv_cross_c ALIAS spirv-cross-c)
-        endif ()
-
-        set(SDLSHADERCROSS_CLI ON)
-        set(SDLSHADERCROSS_DXC ON)
-        set(SDLSHADERCROSS_INSTALL OFF)
-        set(SDLSHADERCROSS_SHARED ON)
-        set(SDLSHADERCROSS_STATIC OFF)
-        set(SDLSHADERCROSS_SPIRVCROSS_SHARED OFF)
-        set(SDLSHADERCROSS_TESTS OFF)
-        set(SDLSHADERCROSS_VENDORED OFF)
-        set(SDLSHADERCROSS_WERROR OFF)
-
-        add_subdirectory(
-                "${sdl3_shadercross_SOURCE_DIR}"
-                "${sdl3_shadercross_BINARY_DIR}"
-                EXCLUDE_FROM_ALL)
-        set(CMAKE_C_FLAGS "${CATA_SAVED_CMAKE_C_FLAGS}")
-        set(CMAKE_CXX_FLAGS "${CATA_SAVED_CMAKE_CXX_FLAGS}")
-        set(CMAKE_CXX_FLAGS_DEBUG "${CATA_SAVED_CMAKE_CXX_FLAGS_DEBUG}")
-        set_target_properties(shadercross PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${sdl3_shadercross_BINARY_DIR}")
-
-        set(SHADERCROSS_EXE $<TARGET_FILE:shadercross>)
-        set(SHADERCROSS_TARGET shadercross)
+        include(build-scripts/Shadercross.cmake)
     endif ()
 
     file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/data/shaders")
@@ -673,9 +602,8 @@ if (TILES)
                 "This project requires SDL3_image to be installed to compile in graphical mode. \
                  Please install the SDL3_image development libraries, \
                  or try compiling without -DTILES=1 for a text-only compilation. \
-                 See docs/en/dev/guides/building/cmake.md for details and more info.")
+                 See docs/en/dev/building/cmake.md for details and more info.")
     endif ()
-    add_definitions(-DTILES)
 endif ()
 
 if (CURSES)
@@ -877,9 +805,6 @@ if(TESTS)
     add_subdirectory(tests)
 endif()
 
-if (JSON_FORMAT)
-    add_subdirectory(tools/format)
-endif()
 if (CATA_CLANG_TIDY_PLUGIN)
     add_subdirectory(tools/clang-tidy-plugin)
 endif()
@@ -994,8 +919,9 @@ if (APPLE AND RELEASE AND (TILES OR CURSES))
         list(APPEND CATA_OSX_COPY_RESOURCE_COMMANDS
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data/sound" "${CATA_OSX_DATA_DIR}/sound")
     endif()
-    if (CURSES)
-        find_library(CATA_OSX_NCURSESW_LIBRARY NAMES ncursesw REQUIRED)
+    find_library(CATA_OSX_NCURSESW_LIBRARY NAMES ncursesw)
+    # Copy ncursesw only when it is a shared library. Universal builds link a static ncurses into the game.
+    if (NOT TILES AND CATA_OSX_NCURSESW_LIBRARY MATCHES "\\.dylib$")
         find_library(CATA_OSX_FORMW_LIBRARY NAMES formw REQUIRED)
         file(REAL_PATH "${CATA_OSX_NCURSESW_LIBRARY}" CATA_OSX_NCURSESW_LIBRARY)
         file(REAL_PATH "${CATA_OSX_FORMW_LIBRARY}" CATA_OSX_FORMW_LIBRARY)
@@ -1016,14 +942,21 @@ if (APPLE AND RELEASE AND (TILES OR CURSES))
             list(APPEND CATA_OSX_FRAMEWORK_NAMES SDL3_mixer)
         endif()
         foreach (CATA_OSX_FRAMEWORK_NAME ${CATA_OSX_FRAMEWORK_NAMES})
+            # Use cp -R to keep the framework symlinks. cmake -E copy_directory follows them.
             list(APPEND CATA_OSX_COPY_FRAMEWORK_COMMANDS
-                COMMAND ${CMAKE_COMMAND} -E copy_directory
-                    "${CATA_OSX_FRAMEWORKS_DIR}/${CATA_OSX_FRAMEWORK_NAME}.framework"
-                    "${CATA_OSX_RESOURCES_DIR}/${CATA_OSX_FRAMEWORK_NAME}.framework")
+                COMMAND cp -R "${CATA_OSX_FRAMEWORKS_DIR}/${CATA_OSX_FRAMEWORK_NAME}.framework" "${CATA_OSX_RESOURCES_DIR}/")
         endforeach()
+        # Load the frameworks through @rpath from the game directory. osx-app copies them there.
+        # A tiles build with CURSES=ON also packages cataclysm-bn into a curses app.
+        foreach (CATA_OSX_RPATH_TARGET cataclysm-bn-tiles cataclysm-bn)
+            if (TARGET ${CATA_OSX_RPATH_TARGET})
+                set_property(TARGET ${CATA_OSX_RPATH_TARGET} APPEND PROPERTY BUILD_RPATH "@executable_path")
+            endif ()
+        endforeach ()
     endif()
 
-    if (DYNAMIC_LINKING)
+    # Run dylibbundler only for Homebrew SDL libraries. Copy SDL frameworks whole (see above).
+    if (DYNAMIC_LINKING AND NOT CATA_OSX_FRAMEWORKS_DIR)
         find_program(CATA_OSX_DYLIBBUNDLER dylibbundler REQUIRED)
         set(CATA_OSX_BUNDLE_RUNTIME_COMMANDS
             COMMAND "${CATA_OSX_DYLIBBUNDLER}" -od -b

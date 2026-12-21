@@ -1,14 +1,15 @@
 #include "character_functions.h"
 
-#include "ammo.h"
+#include "addiction.h"
+#include "item/ammo.h"
 #include "bionics.h"
-#include "bodypart.h"
+#include "game/bodypart.h"
 #include "calendar.h"
 #include "character.h"
 #include "character_martial_arts.h"
 #include "creature.h"
 #include "flag.h"
-#include "flag_trait.h"
+#include "game/flag_trait.h"
 #include "game.h"
 #include "handle_liquid.h"
 #include "itype.h"
@@ -80,7 +81,7 @@ static const itype_id itype_UPS( "UPS" );
 static const quality_id qual_SLEEP_AID( "SLEEP_AID" );
 
 static const enchantment_value_id ench_val_UNCANNY_DODGE( "UNCANNY_DODGE" );
-
+static const enchantment_value_id ench_val_SLEEPY( "SLEEPY" );
 namespace character_funcs
 {
 
@@ -448,24 +449,15 @@ int rate_sleep_spot( const Character &who, const tripoint_bub_ms &p )
     int sleepy = static_cast<int>( comfort_info.level );
     bool watersleep = who.has_trait( trait_WATERSLEEP );
 
-    if( who.has_addiction( add_type::SLEEP ) ) {
+    if( who.has_addiction( addiction_id_from_legacy( add_type::SLEEP ) ) ) {
         sleepy -= 4;
     }
     if( who.has_trait( trait_INSOMNIA ) ) {
         // 12.5 points is the difference between "tired" and "dead tired"
         sleepy -= 12;
     }
-    if( who.has_trait( trait_EASYSLEEPER ) ) {
-        // Low fatigue (being rested) has a much stronger effect than high fatigue
-        // so it's OK for the value to be that much higher
-        sleepy += 40;
-    }
     if( who.has_active_bionic( bio_soporific ) ) {
         sleepy += 30;
-    }
-    if( who.has_trait( trait_EASYSLEEPER2 ) ) {
-        // At this point, the only limit to sleep is tiredness
-        sleepy += 100;
     }
     if( watersleep && get_map().has_flag_ter( "SWIMMABLE", p ) ) {
         sleepy += 10; //comfy water!
@@ -484,6 +476,7 @@ int rate_sleep_spot( const Character &who, const tripoint_bub_ms &p )
         sleepy -= current_stim;
     }
 
+    sleepy += who.bonus_from_enchantments( sleepy, ench_val_SLEEPY );
     return sleepy;
 }
 
@@ -716,7 +709,7 @@ bool try_uncanny_dodge( Character &who )
         who.mod_power_level( -trigger_cost );
     } else if( who.get_stamina() > 100 ) {
         float ench_chance = who.bonus_from_enchantments( 0.0, ench_val_UNCANNY_DODGE );
-        if( ench_chance < rng_float( 0.0, 1.0 ) ) {
+        if( ench_chance < rng( 0, 100 ) ) {
             return false;
         }
         // NOTE: Potential improvement, allow lua hook to burn resources
@@ -811,14 +804,14 @@ std::vector<npc *> get_crafting_helpers( const Character &who, int max )
         return {};
     }
     int n = 0;
-    return g->get_npcs_if( [&]( const npc & guy ) {
+    return g->get_npcs_if( [&]( const npc & npc_ ) {
         // NPCs can help craft if awake, taking orders, within pickup range and have clear path
         if( max > 0 && n >= max ) {
             return false;
         }
-        bool ok = !guy.in_sleep_state() && guy.is_obeying( who ) &&
-                  rl_dist( guy.bub_pos(), who.bub_pos() ) < PICKUP_RANGE &&
-                  get_map().clear_path( who.bub_pos(), guy.bub_pos(), PICKUP_RANGE, 1, 100 );
+        bool ok = !npc_.in_sleep_state() && npc_.is_obeying( who ) &&
+                  rl_dist( npc_.bub_pos(), who.bub_pos() ) < PICKUP_RANGE &&
+                  get_map().clear_path( who.bub_pos(), npc_.bub_pos(), PICKUP_RANGE, 1, 100 );
         if( ok ) {
             n += 1;
         }
@@ -890,7 +883,7 @@ void find_ammo_helper( T &src, const item &obj, bool empty, Output out, bool nes
                 return nested ? VisitResponse::NEXT : VisitResponse::SKIP;
             } );
         } else {
-            // Look for any contents we can hold
+            // Look for any contents we can hold, exclude stackable generics
             src.visit_items( [&nested, &out]( item * node ) {
                 if( ( node->is_watertight_container() && node->contents_made_of( LIQUID ) ) ||
                     ( !node->is_in_container() && ( node->is_ammo() || node->is_comestible() ) &&

@@ -11,7 +11,7 @@
 
 class avatar;
 class sqlite_map_db;
-class sqlite3;
+struct sqlite3;
 
 class save_t
 {
@@ -72,6 +72,8 @@ struct WORLDINFO {
         std::vector<mod_id> active_mod_order;
 
         WORLDINFO();
+        /// Use the saved name without drawing a random name during world discovery.
+        explicit WORLDINFO( const std::string &name );
         void COPY_WORLD( const WORLDINFO *world_to_copy );
 
         bool save_exists( const save_t &name ) const;
@@ -103,6 +105,8 @@ class world
         /**@{*/
         void start_save_tx();
         int64_t commit_save_tx();
+        auto rollback_save_tx() -> void;
+        auto is_save_tx_active() const -> bool { return save_tx_start_ts != 0; }
         void release_player_db();
         /**@}*/
 
@@ -194,6 +198,8 @@ class world
                              bool optional = true ) const;
         bool read_from_file_json( const std::string &path, file_read_json_fn reader,
                                   bool optional = true ) const;
+        auto has_dimension_data( const std::string &dim_id ) -> bool;
+        auto delete_dimension_data( const std::string &dim_id ) -> bool;
 
         /**
          * Convert (copy) the save data from the old format to the new format.
@@ -208,11 +214,13 @@ class world
         std::string overmap_terrain_filename( const point_abs_om &p ) const;
         std::string overmap_player_filename( const point_abs_om &p ) const;
         std::string get_player_path() const;
+        auto get_player_paths() const -> std::vector<std::string>;
 
         std::unique_ptr<sqlite_map_db> map_db;
 
         sqlite3 *save_db = nullptr;
         std::string last_save_id = "";
         sqlite3 *get_player_db();
+        auto write_to_player_db( const std::string &path, file_write_fn writer ) -> void;
 };
 

@@ -2,10 +2,10 @@
 
 #include "catalua.h"
 #include "catalua_hooks.h"
-#include "catalua_impl.h"
+#include "catalua/catalua_impl.h"
 #include "catalua_sol.h"
 #include "debug.h"
-#include "path_info.h"
+#include "utils/path_info.h"
 
 #include <memory>
 #include <stdexcept>

@@ -2,15 +2,15 @@
 #include "addiction.h"
 #include "avatar.h"
 #include "bionics.h"
-#include "bodypart.h"
+#include "game/bodypart.h"
 #include "calendar.h"
 #include "cata_utility.h"
 #include "character.h"
 #include "effect.h"
 #include "enchantments/enchantment.h"
 #include "enums.h"
-#include "event.h"
-#include "event_bus.h"
+#include "event/event.h"
+#include "event/event_bus.h"
 #include "flag.h"
 #include "game.h"
 #include "game_constants.h"
@@ -30,19 +30,20 @@
 #include "overmap/overmapbuffer.h"
 #include "profile.h"
 #include "pldata.h"
-#include "point.h"
+#include "math/point.h"
 #include "regional_settings.h"
 #include "rng.h"
 #include "skill.h"
 #include "sounds.h"
-#include "stomach.h"
-#include "string_formatter.h"
-#include "string_id.h"
+#include "item/stomach.h"
+#include "utils/string_formatter.h"
+#include "utils/string_id.h"
 #include "teleport.h"
 #include "text_snippets.h"
 #include "translations.h"
 #include "type_id.h"
 #include "units.h"
+#include "units_energy.h"
 #include "units_temperature.h"
 #include "weather/weather.h"
 
@@ -177,6 +178,7 @@ static const std::string flag_PLOWABLE( "PLOWABLE" );
 static const enchantment_flag_id ench_flag_ANTIGLARE( "ANTIGLARE" );
 
 static const enchantment_value_id ench_val_CROWD_CRUSH_RESIST( "CROWD_CRUSH_RESIST" );
+static const enchantment_value_id ench_val_PASSIVE_BIONIC_POWER( "PASSIVE_BIONIC_POWER" );
 static const enchantment_value_id ench_val_ADDICTION_STRENGTH( "ADDICTION_STRENGTH" );
 static const enchantment_value_id
 ench_val_ADDICTION_TIME_PER_ADDITION( "ADDICTION_TIME_PER_ADDITION" );
@@ -361,12 +363,10 @@ void Character::suffer_from_addictions()
     timer += bonus_from_enchantments( timer / 1_seconds,
                                       ench_val_ADDICTION_TIME_PER_INTENSITY ) * 1_seconds;
 
+    const time_duration tick = action_time_scale::calendar_duration_this_tick();
     for( addiction &cur_addiction : addictions ) {
-        if( cur_addiction.sated <= 0_turns &&
-            cur_addiction.intensity >= MIN_ADDICTION_LEVEL ) {
-            addict_effect( *this, cur_addiction );
-        }
-        cur_addiction.sated -= action_time_scale::calendar_duration_this_tick();
+        process_withdrawal_tick( *this, cur_addiction );
+        cur_addiction.sated -= tick;
         // Higher intensity addictions heal faster
         if( cur_addiction.sated - 10_minutes * cur_addiction.intensity < timer ) {
             if( cur_addiction.intensity <= 2 ) {
@@ -966,25 +966,25 @@ void Character::suffer_in_sunlight()
 
     if( ( has_trait( trait_TROGLO ) || has_trait( trait_TROGLO2 ) ) &&
         get_weather().weather_id->sun_intensity >= sun_intensity_type::high ) {
-        mod_str_bonus( -1 );
-        mod_dex_bonus( -1 );
+        mod_str_bonus( -1, true );
+        mod_dex_bonus( -1, true );
         add_miss_reason( _( "The sunlight distracts you." ), 1 );
-        mod_int_bonus( -1 );
-        mod_per_bonus( -1 );
+        mod_int_bonus( -1, true );
+        mod_per_bonus( -1, true );
     }
     if( has_trait( trait_TROGLO2 ) ) {
-        mod_str_bonus( -1 );
-        mod_dex_bonus( -1 );
+        mod_str_bonus( -1, true );
+        mod_dex_bonus( -1, true );
         add_miss_reason( _( "The sunlight distracts you." ), 1 );
-        mod_int_bonus( -1 );
-        mod_per_bonus( -1 );
+        mod_int_bonus( -1, true );
+        mod_per_bonus( -1, true );
     }
     if( has_trait( trait_TROGLO3 ) ) {
-        mod_str_bonus( -4 );
-        mod_dex_bonus( -4 );
+        mod_str_bonus( -4, true );
+        mod_dex_bonus( -4, true );
         add_miss_reason( _( "You can't stand the sunlight!" ), 4 );
-        mod_int_bonus( -4 );
-        mod_per_bonus( -4 );
+        mod_int_bonus( -4, true );
+        mod_per_bonus( -4, true );
     }
 }
 
@@ -1211,8 +1211,8 @@ void Character::suffer_from_other_mutations()
             }
         }
     }
-    //Web Weavers...weave web
-    if( has_active_mutation( trait_WEB_WEAVER ) && !in_vehicle ) {
+    // Skip webs in a moving vehicle, because the web stays on the map tile.
+    if( has_active_mutation( trait_WEB_WEAVER ) && !in_moving_vehicle() ) {
         // this adds intensity to if its not already there.
         here.add_field( bub_pos(), fd_web, 1 );
 
@@ -1237,7 +1237,7 @@ void Character::suffer_from_other_mutations()
         }
     }
 
-    if( has_trait( trait_WEB_SPINNER ) && !in_vehicle && one_in( 3 ) ) {
+    if( has_trait( trait_WEB_SPINNER ) && !in_moving_vehicle() && one_in( 3 ) ) {
         // this adds intensity to if its not already there.
         here.add_field( bub_pos(), fd_web, 1 );
     }
@@ -1454,7 +1454,7 @@ void Character::suffer_from_bad_bionics()
     }
     if( has_bionic( bio_power_weakness ) && has_max_power() &&
         get_power_level() >= get_max_power_level() * .75 ) {
-        mod_str_bonus( -3 );
+        mod_str_bonus( -3, true );
     }
     if( has_bionic( bio_trip ) && one_turn_in( 50_minutes ) &&
         !has_effect( effect_visuals ) &&
@@ -1714,6 +1714,8 @@ void Character::suffer()
     for( bionic &bio : get_bionic_collection() ) {
         process_bionic( bio );
     }
+    mod_power_level( units::from_joule( bonus_from_enchantments( 0.0, ench_val_PASSIVE_BIONIC_POWER,
+                                        true ) ) );
 
     for( std::pair<const trait_id, char_trait_data> &mut : my_mutations ) {
         const mutation_branch &mdata = mut.first.obj();
@@ -2036,12 +2038,13 @@ void Character::apply_wetness_morale( const units::temperature &temperature )
     add_morale( MORALE_WET, morale_effect, total_morale, 61_seconds, 61_seconds, true );
 }
 
-void Character::add_addiction( add_type type, int strength )
+void Character::add_addiction( const addiction_type_id &type, int strength )
 {
-    if( type == add_type::NONE ) {
+    if( type.is_empty() || !type.is_valid() ) {
         return;
     }
-    time_duration timer = 2_hours;
+    // How long one dose keeps the addiction sated is data-defined per type.
+    time_duration timer = type.obj().sated_time;
     strength += bonus_from_enchantments( strength, ench_val_ADDICTION_STRENGTH );
     timer += bonus_from_enchantments( timer / 1_seconds,
                                       ench_val_ADDICTION_TIME_PER_ADDITION ) * 1_seconds;
@@ -2080,18 +2083,18 @@ void Character::add_addiction( add_type type, int strength )
     }
 }
 
-bool Character::has_addiction( add_type type ) const
+bool Character::has_addiction( const addiction_type_id &type ) const
 {
     return std::ranges::any_of( addictions,
-    [type]( const addiction & ad ) {
+    [&type]( const addiction & ad ) {
         return ad.type == type && ad.intensity >= MIN_ADDICTION_LEVEL;
     } );
 }
 
-void Character::rem_addiction( add_type type )
+void Character::rem_addiction( const addiction_type_id &type )
 {
     auto iter = std::ranges::find_if( addictions,
-    [type]( const addiction & ad ) {
+    [&type]( const addiction & ad ) {
         return ad.type == type;
     } );
 
@@ -2101,10 +2104,10 @@ void Character::rem_addiction( add_type type )
     }
 }
 
-int Character::addiction_level( add_type type ) const
+int Character::addiction_level( const addiction_type_id &type ) const
 {
     auto iter = std::ranges::find_if( addictions,
-    [type]( const addiction & ad ) {
+    [&type]( const addiction & ad ) {
         return ad.type == type;
     } );
     return iter != addictions.end() ? iter->intensity : 0;

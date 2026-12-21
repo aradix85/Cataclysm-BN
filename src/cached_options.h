@@ -1,4 +1,5 @@
 #pragma once
+#include "calendar.h"
 
 // A collection of options which are accessed frequently enough that we don't
 // want to pay the overhead of a string lookup each time one is tested.
@@ -163,6 +164,7 @@ extern bool parallel_scent_update;
 extern bool activity_skip_sound_skip;
 extern bool activity_skip_npc_skip;
 extern bool activity_skip_mon_skip;
+extern time_duration activity_skip_stat_update_ticks;
 
 /* Options related to fungal activity */
 struct FungalOptions {
@@ -210,8 +212,4 @@ enum class error_log_format_t {
     // See https://docs.github.com/en/free-pro-team@latest/actions/reference/workflow-commands-for-github-actions#setting-an-error-message
     github_action,
 };
-#ifndef CATA_IN_TOOL
 extern error_log_format_t error_log_format;
-#else
-constexpr error_log_format_t error_log_format = error_log_format_t::human_readable;
-#endif
