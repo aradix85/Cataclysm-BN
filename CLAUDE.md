@@ -8,6 +8,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 - The fork is the product: a download that a blind player starts and plays, with the same systems, choices and guides as anyone else.
 - Measure: what a player can do unaided, not how much is said.
+- One streamlined experience: every screen answers in the same order, with the same keys, and through the game's own screens, keys and functions wherever they exist. A player who knows one screen knows them all.
 - The layer makes the game readable, not easier. It says only what the player could know: what is in sight, or remembered by the game's own map memory.
 - The session plays and tests, through the bridge. The owner is asked one thing, and only about something finished: is it pleasant to listen to.
 
@@ -27,7 +28,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 **The seam**, to be made. Every key enters through `input_manager::get_input_event` (`src/input.cpp`). One call there, into a file of ours, serves two things. When the game asks for a key, everything said since the last one goes out as one utterance. When a key arrives, the next utterance replaces what is still being spoken. The same call lets the bridge hand over a key and collect the answer.
 
-**The screen as text**, to be opened. In the tiles build the game keeps the whole text screen, letter by letter with colours, in `terminal_framebuffer` (`src/sdltiles.cpp`), and marks what is selected with a coloured background (`hilite`, `h_...`). One accessor gives it to us. The bridge uses it to see the screen without a picture. The layer uses it for **the general rule: say what the key changed.** The selected row that changed is said; a tab that changed is said before it; other text that changed waits for the detail key. This one rule replaces a firing point per screen.
+**The screen as text**, to be opened. In the tiles build the game keeps the whole text screen, letter by letter with colours, in `terminal_framebuffer` (`src/sdltiles.cpp`), and marks what is selected with a coloured background (`hilite`, `h_...`). One accessor gives it to us. The bridge uses it to see the screen without a picture. The layer uses it for **the general rule: say what the key changed.** The selected row that changed is said; a tab that changed is said before it; other text that changed waits for the detail key, F8. This one rule replaces a firing point per screen.
 
 **Firing points** (`src/*_hook.cpp`) hand Lua what is not on the screen, or what the general rule cannot say well enough: a refused step, a creature seen by infrared, why an item cannot be chosen. A firing point that says no more than the general rule is removed.
 
@@ -39,14 +40,15 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 - **Opening**: name, number of rows, the row. No explanation of keys; those are said on request, as they are bound now.
 - **Place**: in a list one of eight directions, "3 southeast". At a cursor both axes, "3 north, 2 east", because it is moved step by step. A level after it, "1 level down". The own square is "here". In our own list of places with the unit, "5 tiles south".
 - **One key, one answer.** Several events make one utterance in the order they happened; equal lines become one with a count. Nothing is dropped.
-- **Repeat**: one key says the last utterance again and pages back, on every screen.
+- **Repeat**: F7 says the last utterance again and pages back, on every screen. During long work it says how far it is.
+- **Detail**: F8 says what the row holds beyond the row: first where it stands (position, filter, totals), then the rest.
 - **Result**: a key that changes something says what it did, with the consequence: "strength 10, 4 points left".
 - **Tab**: name, number of rows, the row. Not the content.
 - **Long text**: a list of sentences walked with the arrows.
 - **Travel and long work**: what starts, how far or how long; silence; one line at the end, or where and why it stopped.
 - **Entering a place**: when the name of the place under her changes, that name is said once, as the side panel shows it (`ACTIVE_OVERMAP_BUFFER.ter( u.abs_omt_pos() )->get_name()`, `src/panels.cpp`). During travel it is silent; the end line names the place.
-- **Question**: what it is about, then the keys that answer, once.
-- **State is a word.** The game's functions give word and colour together (`get_hunger_description` and its family); the colour decides whether it is worth saying.
+- **Question**: what it is about, then the keys that answer, once. A direction question also names what the game marks as a target (`choose_adjacent_highlight`): "close where? closed wood door, north".
+- **State is a word.** The game's functions give word and colour together (`get_hunger_description` and its family); the colour decides whether it is worth saying. A state that turns to a worse colour is said once, unasked, in the utterance of that turn.
 - **Silence** means nothing is there. The end of a list is silent. Every key of our own answers.
 - Small letters, no words of the drawing ("MAIN MENU", "Unbound globally!"). Speech and braille get the same text. No sounds.
 
@@ -55,7 +57,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 - Follow upstream's `main` to its latest commit: merge it at the start of every working session. One branch of our own, `main`.
 - NVDA only. The game runs in NVDA's sleep mode, where a key does not stop speech and NVDA's repeat does not work.
 - The tiles build, with text display as setting. Speech from the first screen, so the layer is not a mod.
-- Keys: F9 and F11 are ours, F12 is the game's, the rest of the F-row is free. No Alt plus letter, no numpad. A new key only for what is pressed constantly; everything else is reached through the action menu.
+- Keys: ours are F6 (the glance at the body), F7 (repeat), F8 (detail), F9 and F11; F7 and F8 as in mata's fork. F12 is the game's debug menu; F1, F2 and F4 are the game's in a few screens (help, text from a file, the Lua console). F3, F5 and F10 are free in play. No Alt plus letter, no numpad. A new key only for what is pressed constantly; everything else is reached through the action menu.
 - Our default mod list holds only what helps a blind player.
 - Nothing is offered to upstream by Claude; they accept only what a person wrote.
 - Settled, do not propose again: speaking unasked at every step what comes into view; suppressing a repeated message by time; help that fights, eats or searches by itself.
@@ -66,9 +68,9 @@ In this order. A step is done when the session has done its milestone through th
 
 **1. The seam and the bridge.** Upstream's branch `feat/mcp-tools` (scarf005, on `feat/engine-client`, still since 10 November 2026) is the bridge to copy: an MCP server on stdio with `bn.observe` (the screen as rows, with colours), `bn.press` (keys, answered with the screen at the next input boundary) and `bn.actions` (the bindings of the screen on top, with an `input_id` that refuses a stale key). It stands on a split of engine and client of 43,000 lines that clashes with `main` in 62 files, so build those three tools, with the same names and shapes, in files of our own on the seam and `terminal_framebuffer`. On only through an environment variable, with a user folder of its own. The game starts without a window with `SDL_VIDEO_DRIVER=offscreen` and a `--userdir` of its own, so it never takes the owner's focus; whether keys and the text screen work that way is still to be measured. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
 
-**2. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once. Stopping speech that is still running matters little to the owner; it needs no measuring of its own. *Milestone: what one key causes is heard as one utterance, and the repeat key says it again.*
+**2. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once; while loading the seam is not passed, and grzezlo needed `input_manager::pump_events` for repeat there. Nothing is composed when neither NVDA nor the bridge listens: grzezlo measured an eight-hour wait at 282 ms with speech and 143 ms without. Stopping speech that is still running matters little to the owner; it needs no measuring of its own. *Milestone: what one key causes is heard as one utterance, and the repeat key says it again.*
 
-**3. The general rule.** Measure it on five screens that are silent now: options, traits while making a character, crafting, the character sheet, work on a vehicle. In eleven of seventeen screens checked in the source the selected row has a marked background; `mutation_ui`, `npctalk`, `armor_layers`, `messages`, `scores_ui` and `computer_session` mark it otherwise or have no selection: find out how. Then hold every existing module against it and remove what it makes superfluous. *Milestone: every screen the coverage script names answers each key.*
+**3. The general rule.** Measure it on five screens that are silent now: options, traits while making a character, crafting, the character sheet, work on a vehicle. In eleven of seventeen screens checked in the source the selected row has a marked background; `mutation_ui`, `npctalk`, `armor_layers`, `messages`, `scores_ui` and `computer_session` mark it otherwise or have no selection: find out how. Also: `messages` as one row per message, newest first, as grzezlo did; returning from a screen says the row of the one below again; rows the game skips as unavailable (`uilist::hilight_disabled` is off by default) are greyed but in sight for a sighted player, so find how they reach her, with the reason. Then hold every existing module against it and remove what it makes superfluous. *Milestone: every screen the coverage script names answers each key.*
 
 **4. Choose and let walk.** How the owner plays, so before everything below. The line on entering a place (HOW IT SPEAKS) is built here. *Milestone: from the shelter to a named building, in, through every room and to the stairs, without a step by hand.*
 - Enter on a row of the F9 list walks there: `route_next_to` (`src/travel/travel_destination.h`) and `Character::set_destination`.
@@ -81,7 +83,7 @@ In this order. A step is done when the session has done its milestone through th
 
 **6. World and character.** *Milestone: a chosen world and a chosen character on a fresh install.* From here on the general rule does the reading; go through the screens with the bridge and add only what is missing. Known from players of the other fork: chosen or not comes before the description; rolling again reads the new character; a profession says its skills and things; the summary can be walked through. Scenarios can be asked for in Lua.
 
-**7. The body.** *Milestone: bleeding, hunger, cold and load are known in time.* The character sheet, and one command that names only what is wrong and whether an enemy sees her. It also answers during a long activity. The time of day without a watch is `sundial::text`, which the side panel shows.
+**7. The body.** *Milestone: bleeding, hunger, cold and load are known in time.* The character sheet; F6, the glance that names only what is wrong and whether an enemy sees her; the side panel as a list, one row per panel she has switched on (`panel_manager`), through the action menu. It also answers during a long activity. The time of day without a watch is `sundial::text`, which the side panel shows.
 
 **8. Fighting at range.** *Milestone: target, shot, result.* Context `TARGET` in `src/ranged.cpp`. Set `RETARGET_MODE` to `CLOSEST` in the settings we ship.
 
@@ -91,9 +93,9 @@ In this order. A step is done when the session has done its milestone through th
 
 **11. Driving.** *Milestone: a car driven to a place on the map without a collision.* Automatic driving exists, across levels too (`src/vehicle/vehicle_autodrive.cpp`). By hand: speed, heading, the first obstacle on the path.
 
-**12. The rest**, in the order the bridge meets it: bionics, mutations, spells, martial arts, perks, reading (maps found as items too), computers, death, scores, the managers for safe mode and pick-up, the tutorial.
+**12. The rest**, in the order the bridge meets it: bionics, mutations, spells, martial arts, perks, reading (maps found as items too), computers, death, scores, the managers for safe mode and pick-up, help (the drawn compass `<HELP_DRAW_DIRECTIONS>` said as directions with their keys), the tutorial (it skips the normal start; grzezlo's was silent for that reason).
 
-**13. Release.** What it does and does not do, the keys, the mods that are on, the credits, that it is a changed program.
+**13. Release.** What it does and does not do, the keys, the mods that are on, the credits, that it is a changed program. On many laptops the F-row needs Fn. Check whether a player's own `keybindings.json` hides our default keys; mata found that it does in DDA.
 
 **14. A reason to have a base.** One follower, one errand, a return that changes what the player can do. A follower finishes a job, such as pulping a corpse, before walking back. The design is in `git show 29192b0c2f:docs/bn-access-brief.md`, phase 10.
 
@@ -115,8 +117,8 @@ In this order. A step is done when the session has done its milestone through th
 
 Everything taken over is named, with a link, in the commit, in the credits of the release, and at the top of a file that holds adapted code. All have the licence CC BY-SA 3.0.
 
-- [grzezlo](https://github.com/grzezlo/Cataclysm-DDA-accessible): the agreements on how things sound (`ACCESS_TODO.md`), one utterance per turn, travel and long work, long text.
-- [mata](https://github.com/MarsBhuntamata/Cataclysm-DDA-Accessibility-test), with Shane (`shane12300`), Flameborn and techmaster20: the widest reach of screens, Shane's row and glance at the body, driving to a chosen place. What players say of it: [the thread](https://forum.audiogames.net/topic/60893/cataclysm-dark-days-ahead-second-branch/).
+- [grzezlo](https://github.com/grzezlo/Cataclysm-DDA-accessible): the agreements on how things sound (`ACCESS_TODO.md`), one utterance per turn, travel and long work, long text, the targets of a direction question, a worse state said once, and what its reviews measured.
+- [mata](https://github.com/MarsBhuntamata/Cataclysm-DDA-Accessibility-test), with Shane (`shane12300`), Flameborn and techmaster20: the widest reach of screens, Shane's row and glance at the body, the keys F7 and F8, driving to a chosen place. What players say of it: [the thread](https://forum.audiogames.net/topic/60893/cataclysm-dark-days-ahead-second-branch/).
 - scarf005: the shape of our bridge, from `feat/mcp-tools`. With the makers of both games.
 
 # WORKING HERE
