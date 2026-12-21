@@ -109,7 +109,7 @@ In this order. A step is done when the session has done its milestone through th
 
 # TESTING
 
-- The heavy mod list, because the owner plays with many mods and length is what breaks a list: `exotic_ammo`, `aftershock`, `crt_expansion`, `DinoMod`, `civilians`, `Arcana`, `MagicalNights`, from the registry mods a release bundles `Cata++` and `MST_Extra`, and from the registry by hand `fallout_combined` (Fallout New England Combined). These are the ids a mod list uses; the registry names the first two `cata` and `mst_extra`.
+- The heavy mod list, because the owner plays with many mods and length is what breaks a list: `exotic_ammo`, `aftershock`, `crt_expansion`, `DinoMod`, `civilians`, `Arcana`, `MagicalNights`, from the registry mods a release bundles `Cata++` and `MST_Extra`, and from the registry by hand `fallout_combined` (Fallout New England Combined) once it loads on `main` again (`docs/bn-access-building.md`). These are the ids a mod list uses; the registry names the first two `cata` and `mst_extra`.
 - Upstream's own tests fail now and then: read which one failed first.
 - Silence: read `config/debug.log`, then put a temporary mark at each step of the chain.
 
@@ -130,6 +130,4 @@ Everything taken over is named, with a link, in the commit, in the credits of th
 
 # NOW
 
-First finish the merge of 21 December (`b5d21a95c4`): it is committed but not built or tested, and nothing since `90253fbe77` is pushed. A build may still be running into `out/bn_access_compile.log`. Then run the tests in three parts at once, two for `[lua]` and one that loads the heavy mod list, and push. `build-scripts/bn_access_build.cmd` shows as changed only in its line endings: check it out again once no build runs.
-
-Then step 1.
+Step 1.
