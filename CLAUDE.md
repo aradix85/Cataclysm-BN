@@ -44,6 +44,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 - **Tab**: name, number of rows, the row. Not the content.
 - **Long text**: a list of sentences walked with the arrows.
 - **Travel and long work**: what starts, how far or how long; silence; one line at the end, or where and why it stopped.
+- **Entering a place**: when the name of the place under her changes, that name is said once, as the side panel shows it (`ACTIVE_OVERMAP_BUFFER.ter( u.abs_omt_pos() )->get_name()`, `src/panels.cpp`). During travel it is silent; the end line names the place.
 - **Question**: what it is about, then the keys that answer, once.
 - **State is a word.** The game's functions give word and colour together (`get_hunger_description` and its family); the colour decides whether it is worth saying.
 - **Silence** means nothing is there. The end of a list is silent. Every key of our own answers.
@@ -69,7 +70,7 @@ In this order. A step is done when the session has done its milestone through th
 
 **3. The general rule.** Measure it on five screens that are silent now: options, traits while making a character, crafting, the character sheet, work on a vehicle. In eleven of seventeen screens checked in the source the selected row has a marked background; `mutation_ui`, `npctalk`, `armor_layers`, `messages`, `scores_ui` and `computer_session` mark it otherwise or have no selection: find out how. Then hold every existing module against it and remove what it makes superfluous. *Milestone: every screen the coverage script names answers each key.*
 
-**4. Choose and let walk.** How the owner plays, so before everything below. *Milestone: from the shelter to a named building, in, through every room and to the stairs, without a step by hand.*
+**4. Choose and let walk.** How the owner plays, so before everything below. The line on entering a place (HOW IT SPEAKS) is built here. *Milestone: from the shelter to a named building, in, through every room and to the stairs, without a step by hand.*
 - Enter on a row of the F9 list walks there: `route_next_to` (`src/travel/travel_destination.h`) and `Character::set_destination`.
 - Enter on the unexplored side walks to the nearest known, reachable square at that edge. Check that a route goes over remembered squares out of sight; for stairs it does.
 - Enter on a kind of place in F11 puts the map cursor on the nearest one; the game's own travel key does the rest. Add mission target, own notes and camps above the kinds.
