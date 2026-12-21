@@ -60,6 +60,7 @@ DEFN = re.compile(r"^[A-Za-z_][\w:<>,*&\s]*?\b(?:(\w+)::)?(\w+)\s*\([^;]*$")
 UILIST = re.compile(r"\builist\b")
 UILIST_DECL = re.compile(r"\builist\s+\w+\s*[;({]")
 HOOK = re.compile(r'run_hooks\s*\(\s*"(\w+)"')
+HOOK_LIST = re.compile(r"hook_names = std::array\s*\{(.*?)\}", re.S)
 ADD_MSG = re.compile(r"\badd_msg\w*\s*\(")
 POPUP = re.compile(r"\b(query_yn|query_popup|popup_getkey|query_int)\s*\(")
 CALL = re.compile(r"\b([a-z_][a-z0-9_]*(?:::[a-z_][a-z0-9_]*)*)\s*\(")
@@ -77,7 +78,9 @@ def scan():
     uilist_files = Counter()
     uilist_total = 0
     uilist_decls = 0
-    hooks = Counter()
+    # Every hook the game declares, so one fired through a variable is not read as gone.
+    declared = HOOK_LIST.search((REPO / "src" / "catalua_hooks.cpp").read_text(encoding="utf-8"))
+    hooks = Counter({name: 0 for name in re.findall(r'"(\w+)"', declared.group(1))})
     hook_files = defaultdict(set)
     defs = {}
     file_calls = defaultdict(set)
@@ -295,7 +298,7 @@ def drift(now, before):
 
     old_hooks, new_hooks = before.get("hooks", {}), now["hooks"]
     for name in sorted(set(new_hooks) - set(old_hooks)):
-        lines.append(f"NEW HOOK {name}, {new_hooks[name]} firing points")
+        lines.append(f"NEW HOOK {name}")
     for name in sorted(set(old_hooks) - set(new_hooks)):
         lines.append(f"HOOK GONE {name}")
 
@@ -386,7 +389,7 @@ def main():
                 ["Message call sites (one hook covers all)", data["add_msg"]],
                 ["Blocking prompt call sites (one hook covers all)", data["popups"]],
                 ["Hook firing points in source", sum(data["hooks"].values())],
-                ["Distinct hooks fired", len(data["hooks"])],
+                ["Hooks declared", len(data["hooks"])],
             ],
             ["What", "Count"],
         )
