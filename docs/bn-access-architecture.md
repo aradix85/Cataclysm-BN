@@ -4,18 +4,18 @@ Reference for `CLAUDE.md`. It names files and symbols, never line numbers. Grep 
 
 # OUR FILES
 
-- `src/tts.{h,cpp}`: the way out to NVDA, loaded at runtime. `output` reaches speech and braille. In a test binary it writes to a recorder.
+- `src/tts.{h,cpp}`: the way out to NVDA, loaded at runtime; one call, `output`, for speech and braille. In a test binary it writes to a recorder.
 - `src/access_layer.{h,cpp}`: loads the layer, once at program start in a Lua state of its own and once in the state of each world.
 - `src/access_zone.{h,cpp}`: the place as a whole: its size, how far she has been in it, the exits she knows (`exits_in_zone`), the kinds of place seen on the map (`known_places`). `knows_square` is the filter that everything about the world passes through.
 - `src/access_places.{h,cpp}`: the game's two names for a place.
 - `src/lua_actions.{h,cpp}`: commands of ours with a key that can be changed, and the hook `on_action`.
 - `src/catalua_bindings_input.cpp` and `src/catalua_bindings_perception.cpp`: `InputContext` and `perception` in Lua.
 - `src/*_hook.{h,cpp}`: the firing points, one per file, each with a test of the same name. A screen's hook fires once per round of its input loop, so also when the cursor moves.
-- `data/access`: the layer. `main.lua` connects, `lib/` decides without touching the game.
+- `data/access`: the layer; `CLAUDE.md` says what each file is for.
 - `data/raw/keybindings/bn_access.json`: our keys.
 - `build-data/bn-access`: the NVDA library with its licence, and the settings a first run needs.
 - `build-scripts/bn_access_*`: build, coverage with its baseline, Lua check, check of the package, second attempt for a failed test.
-- `tests/lua/bn_access/` for the logic, `tests/*_hook_test.cpp`, `tts_test`, `access_*_test`, `hook_state_cache_test`, `prompt_speech_test`.
+- `tests/lua/bn_access/` for the logic; `check.reads` plays firings after one another and compares the last answer. `tests/*_hook_test.cpp`, `tts_test`, `access_*_test`, `hook_state_cache_test`, `bn_access_lua_test`.
 
 # WHAT WE CHANGED IN UPSTREAM'S FILES
 

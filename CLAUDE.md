@@ -25,19 +25,19 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 # DESIGN
 
-**1. The seam.** Every key enters through `input_manager::get_input_event` (`src/input.cpp`). One call there, into a file of ours, serves two things. When the game asks for a key, everything said since the last one goes out as one utterance. When a key arrives, the next utterance replaces what is still being spoken. The same call lets the bridge hand over a key and collect the answer.
+**The seam**, to be made. Every key enters through `input_manager::get_input_event` (`src/input.cpp`). One call there, into a file of ours, serves two things. When the game asks for a key, everything said since the last one goes out as one utterance. When a key arrives, the next utterance replaces what is still being spoken. The same call lets the bridge hand over a key and collect the answer.
 
-**2. The screen as text.** In the tiles build the game keeps the whole text screen, letter by letter with colours, in `terminal_framebuffer` (`src/sdltiles.cpp`), and marks what is selected with a coloured background (`hilite`, `h_...`). One accessor gives it to us. The bridge uses it to see the screen without a picture. The layer uses it for **the general rule: say what the key changed.** The selected row that changed is said; a tab that changed is said before it; other text that changed waits for the detail key. This one rule replaces a firing point per screen.
+**The screen as text**, to be opened. In the tiles build the game keeps the whole text screen, letter by letter with colours, in `terminal_framebuffer` (`src/sdltiles.cpp`), and marks what is selected with a coloured background (`hilite`, `h_...`). One accessor gives it to us. The bridge uses it to see the screen without a picture. The layer uses it for **the general rule: say what the key changed.** The selected row that changed is said; a tab that changed is said before it; other text that changed waits for the detail key. This one rule replaces a firing point per screen.
 
-**3. Firing points** (`src/*_hook.cpp`) hand Lua what is not on the screen, or what the general rule cannot say well enough: a refused step, a creature seen by infrared, why an item cannot be chosen. A firing point that says no more than the general rule is removed.
+**Firing points** (`src/*_hook.cpp`) hand Lua what is not on the screen, or what the general rule cannot say well enough: a refused step, a creature seen by infrared, why an item cannot be chosen. A firing point that says no more than the general rule is removed.
 
-**4. The layer** (`data/access`): one table that joins hook and module; modules without side effects, from data to a row; one file that turns a row into a sentence; one table with all wording, through `locale.gettext`; one list of our own (`browse`) for questions no screen answers.
+**The layer** (`data/access`). `config.lua` joins hook and module and holds the limits. `words.lua` holds all wording, through `locale.gettext`. `lib/list.lua` is the one way a screen is read and the only maker of a row; `lib/place.lua` the only maker of a place. `lib/gather.lua` is the only file that asks the game. Every other module turns what a hook brings into a state for `list.lua`, without side effects. `lib/browse.lua` is a list of our own, for questions no screen answers. A new screen is a line in `config.lua` and a module of some twenty lines.
 
 # HOW IT SPEAKS
 
 - **Order in a row**: name, state, place, position. "Zombie, hostile, sees you, 5 north, 1 of 2." The same everywhere.
 - **Opening**: name, number of rows, the row. No explanation of keys; those are said on request, as they are bound now.
-- **Place**: in a list one of eight directions, "3 southeast". At a cursor both axes, "3 north, 2 east", because it is moved step by step. A level after it, "1 level down". The own square is "here". On the map with the unit, "5 tiles south".
+- **Place**: in a list one of eight directions, "3 southeast". At a cursor both axes, "3 north, 2 east", because it is moved step by step. A level after it, "1 level down". The own square is "here". In our own list of places with the unit, "5 tiles south".
 - **One key, one answer.** Several events make one utterance in the order they happened; equal lines become one with a count. Nothing is dropped.
 - **Repeat**: one key says the last utterance again and pages back, on every screen.
 - **Result**: a key that changes something says what it did, with the consequence: "strength 10, 4 points left".
@@ -63,40 +63,38 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 In this order. A step is done when the session has done its milestone through the bridge, with our mod list and with the heavy one (see Testing). Look up in both other forks how they solved the same screen before writing it.
 
-**1. Clean the layer.** Lua only, no build. One table for the 22 handlers in `data/access/main.lua` instead of 20 equal loops. One place for the words of place, level and group, now written in up to three modules. One sentence maker with the order above. Limits into data, wording into one table. Out: `say_split`, `speech_only`, `braille_only`, `silence`, `available` and their C++ bindings, and the queries in `perception` that nothing uses. *Milestone: the tests pass, and one of them holds the order of a row for every module.*
+**1. The seam and the bridge.** On through an environment variable, with a user folder of its own. Keys in from a folder, answers out with a number, the screen as text on request. First find out whether the game runs without a window (`SDL_VIDEO_DRIVER=offscreen`; the test binary does), so that it never takes the owner's focus. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
 
-**2. The seam and the bridge.** On through an environment variable, with a user folder of its own. Keys in from a folder, answers out with a number, the screen as text on request. First find out whether the game runs without a window (`SDL_VIDEO_DRIVER=offscreen`, as upstream's tests do), so that it never takes the owner's focus. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
+**2. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once. *Milestone: ten rows down in one second, and only the tenth is heard.*
 
-**3. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once. *Milestone: ten rows down in one second, and only the tenth is heard.*
+**3. The general rule.** Measure it on five screens that are silent now: options, traits while making a character, crafting, the character sheet, work on a vehicle. In eleven of seventeen screens checked in the source the selected row has a marked background; `mutation_ui`, `npctalk`, `armor_layers`, `messages`, `scores_ui` and `computer_session` mark it otherwise or have no selection: find out how. Then hold every existing module against it and remove what it makes superfluous. *Milestone: every screen the coverage script names answers each key.*
 
-**4. The general rule.** Measure it on five screens that are silent now: options, traits while making a character, crafting, the character sheet, work on a vehicle. In eleven of seventeen screens checked in the source the selected row has a marked background; `mutation_ui`, `npctalk`, `armor_layers`, `messages`, `scores_ui` and `computer_session` mark it otherwise or have no selection: find out how. Then hold every existing module against it and remove what it makes superfluous. *Milestone: every screen the coverage script names answers each key.*
-
-**5. Choose and let walk.** How the owner plays, so before everything below. *Milestone: from the shelter to a named building, in, through every room and to the stairs, without a step by hand.*
+**4. Choose and let walk.** How the owner plays, so before everything below. *Milestone: from the shelter to a named building, in, through every room and to the stairs, without a step by hand.*
 - Enter on a row of the F9 list walks there: `route_next_to` (`src/travel/travel_destination.h`) and `Character::set_destination`.
 - Enter on the unexplored side walks to the nearest known, reachable square at that edge. Check that a route goes over remembered squares out of sight; for stairs it does.
 - Enter on a kind of place in F11 puts the map cursor on the nearest one; the game's own travel key does the rest. Add mission target, own notes and camps above the kinds.
 - Furniture in the F9 list, once per kind, the nearest.
 - The game already walks to a chosen square (T, at the look cursor and in the list of things in view), to remembered stairs, and through closed doors. Say that the key exists; build nothing beside it.
 
-**6. Typing.** One firing point in `string_input_popup`. First find out whether NVDA still says typed letters in sleep mode. *Milestone: a filter, a search term and a name, every letter heard, also a deleted one.*
+**5. Typing.** One firing point in `string_input_popup`. First find out whether NVDA still says typed letters in sleep mode. *Milestone: a filter, a search term and a name, every letter heard, also a deleted one.*
 
-**7. World and character.** *Milestone: a chosen world and a chosen character on a fresh install.* From here on the general rule does the reading; go through the screens with the bridge and add only what is missing. Known from players of the other fork: chosen or not comes before the description; rolling again reads the new character; a profession says its skills and things; the summary can be walked through. Scenarios can be asked for in Lua.
+**6. World and character.** *Milestone: a chosen world and a chosen character on a fresh install.* From here on the general rule does the reading; go through the screens with the bridge and add only what is missing. Known from players of the other fork: chosen or not comes before the description; rolling again reads the new character; a profession says its skills and things; the summary can be walked through. Scenarios can be asked for in Lua.
 
-**8. The body.** *Milestone: bleeding, hunger, cold and load are known in time.* The character sheet, and one command that names only what is wrong and whether an enemy sees her. It also answers during a long activity.
+**7. The body.** *Milestone: bleeding, hunger, cold and load are known in time.* The character sheet, and one command that names only what is wrong and whether an enemy sees her. It also answers during a long activity.
 
-**9. Fighting at range.** *Milestone: target, shot, result.* Context `TARGET` in `src/ranged.cpp`. Set `RETARGET_MODE` to `CLOSEST` in the settings we ship.
+**8. Fighting at range.** *Milestone: target, shot, result.* Context `TARGET` in `src/ranged.cpp`. Set `RETARGET_MODE` to `CLOSEST` in the settings we ship.
 
-**10. People.** *Milestone: a conversation, a trade, a mission.* Conversations have hooks of upstream's.
+**9. People.** *Milestone: a conversation, a trade, a mission.* Conversations have hooks of upstream's.
 
-**11. Making.** *Milestone: something crafted, built, and put on a vehicle.* Lua has constructions, their requirements and a hook on completion. For vehicles ask "what can I add, and where", not "what fits here"; `requirement_data:list_missing` says why not.
+**10. Making.** *Milestone: something crafted, built, and put on a vehicle.* Lua has constructions, their requirements and a hook on completion. For vehicles ask "what can I add, and where", not "what fits here"; `requirement_data:list_missing` says why not.
 
-**12. Driving.** *Milestone: a car driven to a place on the map without a collision.* Automatic driving exists. By hand: speed, heading, the first obstacle on the path.
+**11. Driving.** *Milestone: a car driven to a place on the map without a collision.* Automatic driving exists. By hand: speed, heading, the first obstacle on the path.
 
-**13. The rest**, in the order the bridge meets it: bionics, mutations, spells, martial arts, perks, reading, computers, death, scores, the managers for safe mode and pick-up, the tutorial.
+**12. The rest**, in the order the bridge meets it: bionics, mutations, spells, martial arts, perks, reading, computers, death, scores, the managers for safe mode and pick-up, the tutorial.
 
-**14. Release.** What it does and does not do, the keys, the mods that are on, the credits, that it is a changed program.
+**13. Release.** What it does and does not do, the keys, the mods that are on, the credits, that it is a changed program.
 
-**15. A reason to have a base.** One follower, one errand, a return that changes what the player can do. The design is in `git show 29192b0c2f:docs/bn-access-brief.md`, phase 10.
+**14. A reason to have a base.** One follower, one errand, a return that changes what the player can do. The design is in `git show 29192b0c2f:docs/bn-access-brief.md`, phase 10.
 
 # AFTER A RELEASE OF UPSTREAM
 
@@ -128,4 +126,4 @@ Everything taken over is named, with a link, in the commit, in the credits of th
 
 # NOW
 
-Step 1. The merge with v0.14.0 is in; its first build decides whether something must be repaired first.
+Step 1.

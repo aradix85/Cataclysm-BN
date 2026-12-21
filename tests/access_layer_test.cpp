@@ -48,7 +48,7 @@ TEST_CASE("access_layer_loads_into_a_state", "[lua]") {
     // the silence it was meant to open -- ten seconds after the key was pressed,
     // measured at the keyboard. The word belongs to the state that was already
     // alive when the key was pressed; the case below is where it lives.
-    CHECK(recorded->spoken().empty());
+    CHECK(recorded->said().empty());
     CHECK_FALSE(cata::has_hooks("on_world_loading", {.state = state.get()}));
 
     tts::set(std::move(previous));
@@ -70,7 +70,7 @@ TEST_CASE("access_layer_at_boot_announces_the_wait_for_a_world", "[lua]") {
 
     // Said before the opening screen draws itself, so a screen that then names
     // itself is confirmation rather than the first sign of anything.
-    CHECK_FALSE(recorded->spoken().empty());
+    CHECK_FALSE(recorded->said().empty());
 
     // And the hook that opens the wait, which no world's state may answer or the
     // word arrives twice.
@@ -120,5 +120,33 @@ TEST_CASE("hook_state_is_the_one_holding_the_handler", "[lua]") {
     CHECK(cata::pick_hook_state("on_mapgen_postprocess", world.get(), boot.get()) == world.get());
     CHECK(cata::pick_hook_state("on_mapgen_postprocess", nullptr, nullptr) == nullptr);
 
+    tts::set(std::move(previous));
+}
+
+// From a hook of the game to what NVDA gets: one firing is one utterance.
+TEST_CASE("access_layer_says_what_a_hook_brings", "[lua]") {
+    auto recorder = std::make_unique<tts::recording_sink>();
+    const tts::recording_sink* heard = recorder.get();
+    std::unique_ptr<tts::sink> previous = tts::set(std::move(recorder));
+
+    std::unique_ptr<cata::lua_state, cata::lua_state_deleter> state = cata::make_wrapped_state();
+    cata::init_global_state_tables(*state, std::vector<mod_id>{});
+    cata::define_hooks(*state);
+    cata::access::load_into(*state, false);
+
+    cata::run_hooks(
+        "on_uilist",
+        [](sol::table& params) {
+            sol::state_view lua(params.lua_state());
+            params["category"] = "UILIST";
+            params["title"] = "";
+            params["text"] = "MAIN MENU";
+            params["count"] = 2;
+            params["cursor"] = 1;
+            params["entry"] = lua.create_table_with("text", "Save", "column", "", "enabled", true);
+        },
+        {.state = state.get()});
+
+    CHECK(heard->said() == std::vector<std::string>{"Main menu, 2 entries. Save, 1 of 2."});
     tts::set(std::move(previous));
 }

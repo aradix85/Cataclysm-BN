@@ -1,0 +1,10 @@
+local text = require("../../../data/access/lib/text")
+
+check.equal(text.clean("<color_red>rusty</color>  <color_c_white>knife</color> "), "rusty knife", "Colour is not read out")
+check.equal(text.clean("< Go Back"), "< Go Back", "Only colour tags go; the game's own angle brackets stay")
+check.equal(text.is_speakable("----"), false, "A line that is only drawn is not speech")
+check.equal(text.calm("MAIN MENU"), "Main menu", "A heading in capitals is said in ordinary letters")
+check.equal(text.calm("NPC trade"), "NPC trade", "Capitals inside an ordinary heading stay")
+check.equal(text.join("a", nil, "", "b"), "a, b", "What is absent leaves no comma behind")
+check.equal(text.sentence("Close where?"), "Close where?", "A question does not get a full stop after it")
+check.equal(#text.lines("<good>Sharp.</good>\n\n-----\nHeavy."), 2, "A description is read by its lines, without markup or rulers")

@@ -14,131 +14,53 @@
 namespace
 {
 
-/** Silent but valid. The default wherever there is no NVDA to talk to. */
 class null_sink : public tts::sink
 {
     public:
-        void speak( const std::string &, tts::priority ) override {}
-        void braille( const std::string & ) override {}
-        void cancel_speech() override {}
-        bool is_available() const override {
-            return false;
-        }
+        void output( const std::string & ) override {}
 };
 
 #if defined(_WIN32)
 
-/**
- * Talks to NVDA through nvdaControllerClient.dll.
- *
- * Loaded with LoadLibrary rather than linked, so a missing DLL degrades to
- * silence instead of stopping the game from starting, and no CMake change is
- * needed. The function pointer types are declared here instead of including
- * nvdaController.h: that header lives outside the repository and would need an
- * include path, and all that is wanted from it is the shape of five calls.
- * MIDL's error_status_t is unsigned long and its boolean is unsigned char.
- */
+/** NVDA, through its controller client. Loaded at runtime: without the library the game is silent. */
 class nvda_sink : public tts::sink
 {
-        using nvda_error = unsigned long;
-        using fn_status = nvda_error( __stdcall * )();
-        using fn_text = nvda_error( __stdcall * )( const wchar_t * );
+        // The interface of nvdaController.h: zero means success.
+        using fn_text = unsigned long( __stdcall * )( const wchar_t * );
 
     public:
-        nvda_sink() {
-            lib_ = LoadLibraryW( L"nvdaControllerClient.dll" );
-            if( lib_ == nullptr ) {
-                return;
-            }
-            test_if_running_ = resolve<fn_status>( "nvdaController_testIfRunning" );
-            speak_text_ = resolve<fn_text>( "nvdaController_speakText" );
-            cancel_speech_ = resolve<fn_status>( "nvdaController_cancelSpeech" );
-            braille_message_ = resolve<fn_text>( "nvdaController_brailleMessage" );
-        }
+        explicit nvda_sink( HMODULE lib ) :
+            speak_text( resolve( lib, "nvdaController_speakText" ) ),
+            braille_message( resolve( lib, "nvdaController_brailleMessage" ) ) {}
 
-        ~nvda_sink() override {
-            if( lib_ != nullptr ) {
-                FreeLibrary( lib_ );
-            }
-        }
-
-        nvda_sink( const nvda_sink & ) = delete;
-        nvda_sink &operator=( const nvda_sink & ) = delete;
-
-        void speak( const std::string &text, tts::priority prio ) override {
-            if( !loaded() ) {
-                return;
-            }
-            // Two behaviours and no SSML: `now` cancels and then speaks,
-            // `normal` only speaks, which queues. SSML would be needed only to
-            // reach NVDA's `next`, which P8 rules out because it can discard
-            // speech already waiting rather than overtaking it.
-            if( prio == tts::priority::now && cancel_speech_ != nullptr ) {
-                cancel_speech_();
-            }
-            speak_text_( utf8_to_wstr( text ).c_str() );
-        }
-
-        void braille( const std::string &text ) override {
-            if( loaded() && braille_message_ != nullptr ) {
-                braille_message_( utf8_to_wstr( text ).c_str() );
-            }
-        }
-
-        void cancel_speech() override {
-            if( loaded() && cancel_speech_ != nullptr ) {
-                cancel_speech_();
-            }
-        }
-
-        /**
-         * Asks NVDA itself, so this costs a round trip. Callers that only need to
-         * know whether the DLL resolved should not use it per utterance.
-         */
-        bool is_available() const override {
-            return loaded() && test_if_running_ != nullptr && test_if_running_() == 0;
+        void output( const std::string &text ) override {
+            const std::wstring wide = utf8_to_wstr( text );
+            speak_text( wide.c_str() );
+            braille_message( wide.c_str() );
         }
 
     private:
-        template<typename Fn>
-        Fn resolve( const char *name ) const {
-            return reinterpret_cast<Fn>( GetProcAddress( lib_, name ) );
+        static fn_text resolve( HMODULE lib, const char *name ) {
+            return reinterpret_cast<fn_text>( GetProcAddress( lib, name ) );
         }
 
-        bool loaded() const {
-            return lib_ != nullptr && speak_text_ != nullptr;
-        }
-
-        HMODULE lib_ = nullptr;
-        fn_status test_if_running_ = nullptr;
-        fn_text speak_text_ = nullptr;
-        fn_status cancel_speech_ = nullptr;
-        fn_text braille_message_ = nullptr;
+        fn_text speak_text;
+        fn_text braille_message;
 };
 
 #endif // _WIN32
 
 std::unique_ptr<tts::sink> make_default_sink()
 {
-    // A test binary talks to a recorder, never to NVDA. The suite loads the
-    // layer into the world it builds, and the game's own tests raise real
-    // prompts and real messages while they run -- so with the platform sink as
-    // the default the machine that runs the suite is spoken to, at length, by
-    // nobody's game. That is somebody's screen reader and somebody's braille
-    // display, in the middle of whatever they were reading.
-    //
-    // A recorder rather than silence, so that a test which forgets to install
-    // one of its own still has a destination it can read back, and so that the
-    // safe default costs a test nothing. Tests that install their own sink are
-    // unaffected: this is only what `get()` answers when nothing was installed.
     if( test_mode ) {
         return std::make_unique<tts::recording_sink>();
     }
 #if defined(_WIN32)
-    return std::make_unique<nvda_sink>();
-#else
-    return std::make_unique<null_sink>();
+    if( HMODULE lib = LoadLibraryW( L"nvdaControllerClient.dll" ) ) {
+        return std::make_unique<nvda_sink>( lib );
+    }
 #endif
+    return std::make_unique<null_sink>();
 }
 
 std::unique_ptr<tts::sink> &current_sink()
@@ -152,74 +74,14 @@ std::unique_ptr<tts::sink> &current_sink()
 namespace tts
 {
 
-sink &get()
+void output( const std::string &text )
 {
-    return *current_sink();
-}
-
-priority priority_from_int( int value )
-{
-    switch( value ) {
-        case static_cast<int>( priority::now ):
-            return priority::now;
-        default:
-            return priority::normal;
-    }
-}
-
-void output( const std::string &text, priority prio )
-{
-    output( text, text, prio );
-}
-
-void output( const std::string &spoken, const std::string &brailled, priority prio )
-{
-    sink &s = get();
-    s.speak( spoken, prio );
-    s.braille( brailled );
+    current_sink()->output( text );
 }
 
 std::unique_ptr<sink> set( std::unique_ptr<sink> s )
 {
-    if( s == nullptr ) {
-        s = make_default_sink();
-    }
-    std::unique_ptr<sink> previous = std::move( current_sink() );
-    current_sink() = std::move( s );
-    return previous;
-}
-
-void reset()
-{
-    current_sink() = make_default_sink();
-}
-
-void recording_sink::speak( const std::string &text, priority prio )
-{
-    spoken_.push_back( utterance{ text, prio } );
-}
-
-void recording_sink::braille( const std::string &text )
-{
-    brailled_.push_back( text );
-}
-
-void recording_sink::cancel_speech()
-{
-    cancels_ += 1;
-}
-
-bool recording_sink::is_available() const
-{
-    return true;
-}
-
-void recording_sink::clear()
-{
-    spoken_.clear();
-    brailled_.clear();
-    cancels_ = 0;
+    return std::exchange( current_sink(), s ? std::move( s ) : make_default_sink() );
 }
 
 } // namespace tts
-

@@ -20,10 +20,10 @@ Reference for `CLAUDE.md`: read it when you build, test or start the game. Times
 
 ## Testing
 
-- **Lua logic costs no build.** A `*_test.lua` in `tests/lua/bn_access/` runs by itself through `tests/bn_access_lua_test.cpp`, with `check.equal( actual, expected, label )`. Write a C++ case only for the bridge between the two languages.
+- **Lua logic costs no build.** A `*_test.lua` in `tests/lua/bn_access/` runs by itself through `tests/bn_access_lua_test.cpp`. Write a C++ case only for the bridge between the two languages.
 - Run from the clone root: `out/build/windows-tiles-sounds-x64-msvc/tests/cata_test-tiles.exe "[lua]"`, about half a minute. The binary needs `test_user_dir` relative to the working directory. The full suite takes 17.5 minutes and belongs on GitHub.
 - **The layer is loaded into the world the suite builds.** A case about an idle hook empties that hook's list first with `test_lua_hooks::emptied_hook`. In a test binary speech goes to a recorder, never to NVDA.
-- **Upstream's own tests fail now and then**, because they share global state (upstream issue 3146). Read which test failed first. Ours are named after the firing points, plus `tts_test`, `access_layer_test`, `access_zone_test`, `hook_state_cache_test`, `prompt_speech_test` and the `[lua]` cases; those are deterministic. Run a suspect case again before diagnosing it. The known one is the smoker zombie in `tests/effective_dps_test.cpp` (upstream issue 10066).
+- **Upstream's own tests fail now and then**, because they share global state (upstream issue 3146). Read which test failed first. Ours are named after the firing points, plus `tts_test`, `access_layer_test`, `access_zone_test`, `hook_state_cache_test` and `bn_access_lua_test`; those are deterministic. Run a suspect case again before diagnosing it. The known one is the smoker zombie in `tests/effective_dps_test.cpp` (upstream issue 10066).
 - A line from sol2 about a C++ exception is a passing test: upstream throws one on purpose.
 - A test process that is still alive blocks the next link and the next run. Count the processes first; `WerFault.exe` may hold one.
 - **The Lua checker**: generate annotations with the game's `--lua-doc <scratch file> --lua-types lua_annotations.lua`, run the EmmyLua analyser, and give its output to `build-scripts/bn_access_luacheck.py`. Regenerate after every new binding. `unresolved-require` is not a defect: the layer writes path-style requires because it is not a mod.

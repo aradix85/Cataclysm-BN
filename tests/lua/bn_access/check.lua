@@ -1,32 +1,32 @@
--- Assertions for the layer's Lua, written in Lua.
---
--- Every case the mod's own scripts need used to cost a line of C++ and a link
--- of the test binary, which is the long part of a build. A case written here
--- costs nothing: the harness in tests/bn_access_lua_test.cpp runs every
--- *_test.lua beside this file and reports what they recorded.
---
--- The harness loads this file itself and hands it to each script as the global
--- `check`, so a test script requires nothing to use it.
---
--- It counts as well as compares, because a script that asserts nothing passes
--- in exactly the same way as one that asserts everything. The harness fails a
--- script whose count is zero.
+-- Assertions for the layer's Lua, written in Lua. tests/bn_access_lua_test.cpp
+-- runs every *_test.lua beside this file with this as the global `check`, and
+-- fails a script that asserts nothing. A label says what the case proves.
+local list = require("../../../data/access/lib/list")
 
-local check = { count = 0, failures = {} }
+-- A script has globals of its own, so this one goes into the shared table.
+_G.check = { count = 0, failures = {} }
 
---- Compare two values, and record what was wrong when they differ.
----
---- The label is what the reader sees when it fails, so write what the case
---- proves rather than what it does: nobody reading a red test has the code in
---- front of them, and the owner of this project reads no code at all.
---- @param actual any
---- @param expected any
---- @param label string
 check.equal = function(actual, expected, label)
   check.count = check.count + 1
   if actual == expected then return end
   check.failures[#check.failures + 1] =
-    string.format("%s\n    expected: %s\n    actual:   %s", label, tostring(expected), tostring(actual))
+    ("%s\n    expected: %s\n    actual:   %s"):format(label, tostring(expected), tostring(actual))
 end
 
-return check
+local FIELDS = { name = true, state = true, place = true }
+
+--- What a module says to one hook after another. The answer to the last one is
+--- compared, so a case reads as the keys that were pressed.
+check.reads = function(module, firings, expected, label, entry)
+  local before, said = nil, nil
+  for _, facts in ipairs(firings) do
+    local state = module.state(facts, before, entry)
+    -- Only list.lua puts a row in order, so a module may fill nothing else.
+    for field in pairs(state.row or {}) do
+      check.equal(FIELDS[field], true, "a row has a name, a state and a place, and not " .. field)
+    end
+    said = table.concat((module.utterances or list.utterances)(state, before), " ")
+    before = state
+  end
+  check.equal(said, expected, label)
+end
