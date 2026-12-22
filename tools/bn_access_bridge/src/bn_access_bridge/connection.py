@@ -1,8 +1,9 @@
 """The line to the game: one JSON request per line, one JSON answer per line.
 
 A press can be answered later than the call that sent it waits; that answer arrives before
-the next one and is passed over by its id. When the game has gone, the next call connects
-again, so a restarted game needs nothing from the server.
+the next one and is passed over by its id, but what the layer said in it is kept and put in
+front of the next answer's speech, so that no word is lost. When the game has gone, the next
+call connects again, so a restarted game needs nothing from the server.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ class Connection:
         self._pending = b""
         self._next_id = 1
         self._lock = threading.Lock()
+        self._late_speech: list[str] = []
 
     def request(self, method: str, params: dict[str, Any], wait: float) -> dict[str, Any] | None:
         """The answer, or None when the game did not answer within `wait` seconds."""
@@ -36,8 +38,17 @@ class Connection:
             deadline = time.monotonic() + wait
             while (answer := self._read_line(deadline)) is not None:
                 parsed: dict[str, Any] = json.loads(answer)
-                if parsed.get("id") == request_id:
-                    return parsed
+                said = parsed.get("result", {}).get("said")
+                if said is None:
+                    if parsed.get("id") == request_id:
+                        return parsed
+                    continue
+                if parsed.get("id") != request_id:
+                    self._late_speech += said
+                    continue
+                parsed["result"]["said"] = self._late_speech + said
+                self._late_speech = []
+                return parsed
             return None
 
     def _send(self, data: bytes) -> None:

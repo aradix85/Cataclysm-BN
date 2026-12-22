@@ -6,7 +6,15 @@ Reference for `CLAUDE.md`. It names files and symbols, never line numbers. Grep 
 
 - `src/tts.{h,cpp}`: the way out to NVDA, loaded at runtime; one call, `output`, for speech and braille. In a test binary it writes to a recorder, with the bridge on to the bridge.
 - `src/access_bridge.{h,cpp}`: the bridge. Requests queue from the socket's thread and are carried out at the seam, on the game's thread; `pass` is the seam with the bridge on. `src/access_bridge_socket.{h,cpp}`: the listener on the loopback address. `src/access_screen.{h,cpp}`: the text screen as rows and coloured stretches.
-- `tools/bn_access_bridge`: the bridge's MCP server (Python, `mcp`), started by Claude Code through `.mcp.json`; `bridge.toml` holds the port, the wait per call and the game's user folder; `python -m bn_access_bridge.start` starts the game for it. Checks: `uv run ruff format --check .`, `uv run ruff check .`, `uv run mypy`, `uv run pytest`, in that folder.
+- `tools/bn_access_bridge`: the bridge's MCP server (Python, `mcp`), started by Claude Code through `.mcp.json`; `bridge.toml` holds the port, the wait per call and the game's user folder; `python -m bn_access_bridge.start [game options]` starts the game for it. Checks: `uv run ruff format --check .`, `uv run ruff check .`, `uv run mypy`, `uv run pytest`, in that folder; the CI job `bridge-server` runs the same.
+
+# THE BRIDGE
+
+- On when `BN_ACCESS_BRIDGE` names a port; a port that is not a number, or one that is taken, is reported in `config/debug.log` with `bridge:` and nothing listens. `BN_ACCESS_BRIDGE_SILENT` keeps NVDA silent.
+- The seam sits inside `replay::input`, so a key from the bridge is recorded; during playback a key from the bridge is used up and ignored: do not press during a replay.
+- Lua from the bridge runs at whatever key wait the game is in, also under an open screen or in the error screen.
+- The text screen's stretches of colour count letters of the row's text, not cells: a wide letter takes two cells.
+- `ws2_32` is linked by a `#pragma` in `src/access_bridge_socket.cpp`, which only MSVC reads; the only Windows build is MSVC's.
 - `src/access_layer.{h,cpp}`: loads the layer, once at program start in a Lua state of its own and once in the state of each world.
 - `src/access_zone.{h,cpp}`: the place as a whole: its size, how far she has been in it, the exits she knows (`exits_in_zone`), the kinds of place seen on the map (`known_places`). `knows_square` is the filter that everything about the world passes through.
 - `src/access_places.{h,cpp}`: the game's two names for a place.
@@ -66,10 +74,9 @@ One call or one entry each, beside an existing line of the same kind.
 
 # NVDA
 
-- In sleep mode (`NVDA+Shift+S`, or an add-on that sets it for the program) the controller client still speaks. NVDA's own keys, repeat and history do not work there, and a key does not stop speech: `executeGesture` in `source/inputCore.py` returns before that (read at release-2026.2).
+What the global working document says of sleep mode holds; in addition:
+- Sleep mode is `NVDA+Shift+S`, or an add-on that sets it for the program. There a key does not stop speech: `executeGesture` in `source/inputCore.py` returns before that (read at release-2026.2).
 - With speech mode off (`NVDA+S`) our speech is silent too.
-- A `brailleMessage` replaces the one before it.
-- An injected key passes NVDA untouched where a real one is filtered: it proves nothing about the owner's keyboard.
 
 # TESTS
 

@@ -3,10 +3,10 @@
 #include <string>
 #include <vector>
 
+#if defined(TILES)
 #include "cursesdef.h"
 #include "cursesport.h"
 
-#if defined(TILES)
 // The text screen of the tiles build, in src/sdltiles.cpp.
 extern std::vector<cata_cursesport::curseline> terminal_framebuffer;
 #endif
@@ -14,6 +14,7 @@ extern std::vector<cata_cursesport::curseline> terminal_framebuffer;
 namespace access_screen
 {
 
+#if defined(TILES)
 namespace
 {
 
@@ -26,6 +27,16 @@ auto is_plain( const cata_cursesport::cursecell &cell ) -> bool
                                             cell.ch.empty() );
 }
 
+/** Letters, not bytes: every byte that does not continue a letter starts one. */
+auto letters( const std::string &text ) -> int
+{
+    int count = 0;
+    for( const char byte : text ) {
+        count += ( static_cast<unsigned char>( byte ) & 0xC0 ) != 0x80 ? 1 : 0;
+    }
+    return count;
+}
+
 auto read_row( const cata_cursesport::curseline &line, const int row, screen &out ) -> void
 {
     std::string text;
@@ -36,6 +47,7 @@ auto read_row( const cata_cursesport::curseline &line, const int row, screen &ou
         while( end < width && line.chars[end].FG == first.FG && line.chars[end].BG == first.BG ) {
             ++end;
         }
+        const int start = letters( text );
         bool plain = true;
         for( int i = column; i < end; ++i ) {
             // An empty cell is the second half of a wide letter.
@@ -43,7 +55,7 @@ auto read_row( const cata_cursesport::curseline &line, const int row, screen &ou
             plain = plain && is_plain( line.chars[i] );
         }
         if( !plain ) {
-            out.styles.push_back( { row, column, end - column, first.FG, first.BG } );
+            out.styles.push_back( { row, start, letters( text ) - start, first.FG, first.BG } );
         }
         column = end;
     }
@@ -52,6 +64,7 @@ auto read_row( const cata_cursesport::curseline &line, const int row, screen &ou
 }
 
 } // namespace
+#endif
 
 auto read() -> screen
 {

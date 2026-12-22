@@ -10,7 +10,10 @@
 namespace access_screen
 {
 
-/** A stretch of one row in one colour other than light grey on black. */
+/**
+ * A stretch of one row in one colour other than light grey on black. `column` and
+ * `length` count letters of the row's text, so that they index it as it is given.
+ */
 struct style {
     int row;
     int column;

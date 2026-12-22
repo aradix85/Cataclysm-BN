@@ -65,13 +65,22 @@ auto game() -> game_state &
     return g;
 }
 
+/** Keeps what is said for the bridge, and passes it on to the screen reader too. */
 class bridge_sink : public tts::sink
 {
     public:
+        explicit bridge_sink( std::unique_ptr<tts::sink> also ) : also_( std::move( also ) ) {}
+
         void output( const std::string &text ) override {
-            std::lock_guard<std::mutex> lock( shared().mutex );
-            shared().said.push_back( text );
+            {
+                std::lock_guard<std::mutex> lock( shared().mutex );
+                shared().said.push_back( text );
+            }
+            also_->output( text );
         }
+
+    private:
+        std::unique_ptr<tts::sink> also_;
 };
 
 auto take_said() -> std::vector<std::string>
@@ -235,20 +244,26 @@ auto carry_out_requests() -> void
 }
 
 /** Reads without waiting, so that the screen is drawn and the window kept alive. */
-auto draw( const std::function < auto()->input_event > &read ) -> void
+auto draw( const std::function < auto()->input_event > &read ) -> input_event
 {
     const int timeout = inp_mngr.get_timeout();
     inp_mngr.set_timeout( 0 );
-    read();
+    const input_event event = read();
     inp_mngr.set_timeout( timeout );
+    return event;
 }
 
-auto next_key( const std::function < auto()->input_event > &read ) -> std::optional<input_event>
+/** A key, a click or text: what the player gave, as against nothing in time. */
+auto is_input( const input_event &event ) -> bool
+{
+    return event.type != input_event_t::timeout && event.type != input_event_t::error;
+}
+
+auto next_key() -> std::optional<input_event>
 {
     if( game().keys.empty() ) {
         return std::nullopt;
     }
-    draw( read );
     input_event key = game().keys.front();
     game().keys.pop_front();
     return key;
@@ -268,7 +283,7 @@ constexpr int slice_ms = 20;
 
 auto take( input_event event ) -> input_event
 {
-    if( event.type != input_event_t::timeout && event.type != input_event_t::error ) {
+    if( is_input( event ) ) {
         ++game().taken;
     }
     return event;
@@ -283,16 +298,21 @@ auto on() -> bool
         if( port == nullptr ) {
             return false;
         }
-        socket::listen( std::atoi( port ) );
+        socket::listen( port );
         return true;
     }
     ();
     return started;
 }
 
-auto make_sink() -> std::unique_ptr<tts::sink>
+auto silent() -> bool
 {
-    return std::make_unique<bridge_sink>();
+    return std::getenv( "BN_ACCESS_BRIDGE_SILENT" ) != nullptr;
+}
+
+auto make_sink( std::unique_ptr<tts::sink> also ) -> std::unique_ptr<tts::sink>
+{
+    return std::make_unique<bridge_sink>( std::move( also ) );
 }
 
 auto submit( const std::string &line, answer_fn answer ) -> void
@@ -309,19 +329,23 @@ auto input( const std::function < auto()->input_event > &read ) -> input_event
 auto pass( const std::function < auto()->input_event > &read ) -> input_event
 {
     carry_out_requests();
-    if( std::optional<input_event> key = next_key( read ) ) {
+    const int timeout = inp_mngr.get_timeout();
+    // Draws the screen. A key the player typed meanwhile goes first, so that none is lost.
+    const input_event drawn = draw( read );
+    if( is_input( drawn ) ) {
+        return take( drawn );
+    }
+    if( std::optional<input_event> key = next_key() ) {
         return take( *key );
     }
-    const int timeout = inp_mngr.get_timeout();
     if( timeout == 0 ) {
         // A poll, as during an activity: the game does not wait for a key here.
-        return take( read() );
+        return drawn;
     }
-    draw( read );
     answer_pending();
     for( int waited = 0; ; waited += slice_ms ) {
         carry_out_requests();
-        if( std::optional<input_event> key = next_key( read ) ) {
+        if( std::optional<input_event> key = next_key() ) {
             return take( *key );
         }
         inp_mngr.set_timeout( timeout < 0 ? slice_ms : std::min( slice_ms, timeout - waited ) );

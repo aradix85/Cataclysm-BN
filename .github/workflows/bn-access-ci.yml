@@ -125,6 +125,23 @@ jobs:
       - name: Assert a failed shard is run once more and no further
         run: deno test build-scripts/bn_access_shard_retry_test.ts
 
+  # The bridge's MCP server: the checks its folder runs locally. It gates nothing
+  # that is published, because the server is not in the package: a broken one
+  # breaks a session's workbench, not a player's game.
+  bridge-server:
+    name: The bridge's MCP server, checked
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/bn_access_bridge
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Format, lint, types and tests
+        run: uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pytest
+
   # The EmmyLua analyser, judged rather than merely run.
   #
   # The shared build file already runs it on the Linux job, over the whole clone

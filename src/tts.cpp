@@ -51,20 +51,26 @@ class nvda_sink : public tts::sink
 
 #endif // _WIN32
 
-std::unique_ptr<tts::sink> make_default_sink()
+std::unique_ptr<tts::sink> make_screen_reader_sink()
 {
-    if( test_mode ) {
-        return std::make_unique<tts::recording_sink>();
-    }
-    if( access_bridge::on() ) {
-        return access_bridge::make_sink();
-    }
 #if defined(_WIN32)
     if( HMODULE lib = LoadLibraryW( L"nvdaControllerClient.dll" ) ) {
         return std::make_unique<nvda_sink>( lib );
     }
 #endif
     return std::make_unique<null_sink>();
+}
+
+std::unique_ptr<tts::sink> make_default_sink()
+{
+    if( test_mode ) {
+        return std::make_unique<tts::recording_sink>();
+    }
+    if( access_bridge::on() ) {
+        return access_bridge::make_sink( access_bridge::silent() ? std::make_unique<null_sink>() :
+                                         make_screen_reader_sink() );
+    }
+    return make_screen_reader_sink();
 }
 
 std::unique_ptr<tts::sink> &current_sink()

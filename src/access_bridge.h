@@ -34,8 +34,14 @@ namespace access_bridge
 /** Whether the bridge is on. The first call starts it. */
 auto on() -> bool;
 
-/** The way out for speech while the bridge is on. */
-auto make_sink() -> std::unique_ptr<tts::sink>;
+/**
+ * Whether the screen reader stays silent, for a trial: `BN_ACCESS_BRIDGE_SILENT` is set.
+ * Otherwise the player hears everything and a session reads along.
+ */
+auto silent() -> bool;
+
+/** The way out for speech while the bridge is on: kept for the bridge, then passed to `also`. */
+auto make_sink( std::unique_ptr<tts::sink> also ) -> std::unique_ptr<tts::sink>;
 
 /**
  * The seam: the game reads every key through here. `read` is the platform's own
