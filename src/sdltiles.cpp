@@ -155,7 +155,7 @@ static SDL_Joystick *joystick; // Only one joystick for now.
 using cata_cursesport::curseline;
 using cata_cursesport::cursecell;
 static std::vector<curseline> oversized_framebuffer;
-static std::vector<curseline> terminal_framebuffer;
+std::vector<curseline> terminal_framebuffer;
 static std::weak_ptr<void> winBuffer; //tracking last drawn window to fix the framebuffer
 static int fontScaleBuffer; //tracking zoom levels to fix framebuffer w/tiles
 

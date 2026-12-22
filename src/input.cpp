@@ -13,6 +13,7 @@
 #include <set>
 #include <utility>
 
+#include "access_bridge.h"
 #include "action.h"
 #include "catacharset.h"
 #include "cursesdef.h"
@@ -1468,7 +1469,7 @@ int input_manager::get_previously_pressed_key() const
 
 auto input_manager::get_input_event() -> input_event
 {
-    const auto event = replay::input( [this] { return read_input_event(); } );
+    const auto event = replay::input( [this] { return access_bridge::input( [this] { return read_input_event(); } ); } );
     previously_pressed_key = 0;
     if( event.type == input_event_t::keyboard ) {
         // Store the code point of the key. ncurses puts only the first byte of a multi-byte key in

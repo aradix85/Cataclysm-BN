@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "access_bridge.h"
 #include "cached_options.h"
 
 #if defined(_WIN32)
@@ -54,6 +55,9 @@ std::unique_ptr<tts::sink> make_default_sink()
 {
     if( test_mode ) {
         return std::make_unique<tts::recording_sink>();
+    }
+    if( access_bridge::on() ) {
+        return access_bridge::make_sink();
     }
 #if defined(_WIN32)
     if( HMODULE lib = LoadLibraryW( L"nvdaControllerClient.dll" ) ) {

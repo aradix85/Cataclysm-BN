@@ -1,0 +1,20 @@
+# The settings of the bridge's MCP server and of the game it starts. Paths are relative to
+# the clone.
+
+# The game listens here, on the loopback address only.
+port = 47380
+
+# One call waits at most this long for the game. The host and the link from a cloud session
+# cut a call off after 60 to 80 seconds (measured for radix-mcp, 11 November 2026).
+wait_seconds = 50
+
+# The game, started with a window that is never shown.
+executable = "out/build/windows-tiles-sounds-x64-msvc/src/cataclysm-bn-tiles.exe"
+
+# A user folder of its own, so that the owner's settings and saves are never touched.
+user_folder = "out/bridge-user"
+
+# Settings on top of the ones a first run needs (build-data/bn-access/options.json).
+[options]
+# No sound of its own while a session plays: the owner may be listening to something else.
+SOUND_ENABLED = "false"

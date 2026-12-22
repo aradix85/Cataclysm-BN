@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bn-access-bridge": {
+      "command": "uv",
+      "args": ["run", "--directory", "tools/bn_access_bridge", "python", "-m", "bn_access_bridge"]
+    }
+  }
+}

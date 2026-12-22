@@ -4,7 +4,9 @@ Reference for `CLAUDE.md`. It names files and symbols, never line numbers. Grep 
 
 # OUR FILES
 
-- `src/tts.{h,cpp}`: the way out to NVDA, loaded at runtime; one call, `output`, for speech and braille. In a test binary it writes to a recorder.
+- `src/tts.{h,cpp}`: the way out to NVDA, loaded at runtime; one call, `output`, for speech and braille. In a test binary it writes to a recorder, with the bridge on to the bridge.
+- `src/access_bridge.{h,cpp}`: the bridge. Requests queue from the socket's thread and are carried out at the seam, on the game's thread; `pass` is the seam with the bridge on. `src/access_bridge_socket.{h,cpp}`: the listener on the loopback address. `src/access_screen.{h,cpp}`: the text screen as rows and coloured stretches.
+- `tools/bn_access_bridge`: the bridge's MCP server (Python, `mcp`), started by Claude Code through `.mcp.json`; `bridge.toml` holds the port, the wait per call and the game's user folder; `python -m bn_access_bridge.start` starts the game for it. Checks: `uv run ruff format --check .`, `uv run ruff check .`, `uv run mypy`, `uv run pytest`, in that folder.
 - `src/access_layer.{h,cpp}`: loads the layer, once at program start in a Lua state of its own and once in the state of each world.
 - `src/access_zone.{h,cpp}`: the place as a whole: its size, how far she has been in it, the exits she knows (`exits_in_zone`), the kinds of place seen on the map (`known_places`). `knows_square` is the filter that everything about the world passes through.
 - `src/access_places.{h,cpp}`: the game's two names for a place.
@@ -26,6 +28,7 @@ One call or one entry each, beside an existing line of the same kind.
 - Package: `CMakeLists.txt` installs our `options.json` into `config`, and on Windows the NVDA library with its licence beside the executable.
 - A firing point: `src/game.cpp` (action registry, `handle_key_blocking_activity`, `setup`, `look_around`, `list_items`, `list_monsters`), `src/handle_action.cpp` (before `look_up_action`, and at the top of `get_player_input`), `src/action.cpp` (`choose_direction`), `src/avatar_action.cpp` (`move`), `src/messages.cpp`, `src/popup.cpp`, `src/debug.cpp`, `src/ui.cpp`, `src/inventory_ui.cpp` with two accessors in the header, `src/advanced_inv.cpp`, `src/input.cpp` (`display_menu`), `src/main_menu.cpp`, `src/overmap/overmap_ui.cpp` (twice), `src/descriptions.cpp`, `src/morale.cpp`.
 - `src/input.cpp` also gives the keybindings screen a selection, and `src/main_menu.cpp` registers `HELP_KEYBINDINGS`. These two change behaviour.
+- The seam: `input_manager::get_input_event` in `src/input.cpp` gives `replay::input` the read through `access_bridge::input`, so a key from the bridge is recorded like a real one. `src/sdltiles.cpp`: `terminal_framebuffer` is no longer `static`, so that `access_screen` can read it.
 - `src/debug.cpp` flushes the log at every line, so that it can be read while the game runs.
 - `build-scripts/run-linux-test-shards.ts`: the second attempt for a failed group of tests.
 - `data/mods/default.json`: our list.
