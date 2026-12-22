@@ -23,6 +23,7 @@ One call or one entry each, beside an existing line of the same kind.
 
 - Binding and hooks: `src/catalua_bindings.{h,cpp}`, `src/catalua_bindings_game.cpp` (what must be in `gapi` can only be registered there), `src/catalua_luna_doc.h`, `src/catalua_hooks.{h,cpp}`, `src/catalua.cpp` (`resolve_hook_state` chooses the Lua state; `has_hooks` and `run_hooks` begin with it).
 - Start: `src/main.cpp`, `src/init.cpp`.
+- Package: `CMakeLists.txt` installs our `options.json` into `config`, and on Windows the NVDA library with its licence beside the executable.
 - A firing point: `src/game.cpp` (action registry, `handle_key_blocking_activity`, `setup`, `look_around`, `list_items`, `list_monsters`), `src/handle_action.cpp` (before `look_up_action`, and at the top of `get_player_input`), `src/action.cpp` (`choose_direction`), `src/avatar_action.cpp` (`move`), `src/messages.cpp`, `src/popup.cpp`, `src/debug.cpp`, `src/ui.cpp`, `src/inventory_ui.cpp` with two accessors in the header, `src/advanced_inv.cpp`, `src/input.cpp` (`display_menu`), `src/main_menu.cpp`, `src/overmap/overmap_ui.cpp` (twice), `src/descriptions.cpp`, `src/morale.cpp`.
 - `src/input.cpp` also gives the keybindings screen a selection, and `src/main_menu.cpp` registers `HELP_KEYBINDINGS`. These two change behaviour.
 - `src/debug.cpp` flushes the log at every line, so that it can be read while the game runs.

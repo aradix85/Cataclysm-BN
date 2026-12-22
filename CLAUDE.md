@@ -1,28 +1,25 @@
 # BN-access: a speaking layer for Cataclysm: Bright Nights
 
-A fork of `cataclysmbn/Cataclysm-BN` that lets a blind player play with NVDA on Windows, in speech and braille. This file is the plan and the rules, for Claude. It says what holds now and what is to be made; git has the past. A name in backticks exists; what is still to be made is in plain words. One place per fact: change it there, never add a second one.
+A fork of `cataclysmbn/Cataclysm-BN` that lets a blind player play with NVDA on Windows, in speech and braille. This file is the plan and the rules, for Claude. It says what holds now and what is to be made. A name in backticks exists; what is still to be made is in plain words.
 
 Read when needed: `docs/bn-access-architecture.md` (where things are, traps in the engine, the lines we changed in upstream's files) and `docs/bn-access-building.md` (building, testing, running).
 
 # GOAL
 
 - The fork is the product: a download that a blind player starts and plays, with the same systems, choices and guides as anyone else.
-- Measure: what a player can do unaided, not how much is said.
 - One streamlined experience: every screen answers in the same order, with the same keys, and through the game's own screens, keys and functions wherever they exist. A player who knows one screen knows them all.
 - The layer makes the game readable, not easier. It says only what the player could know: what is in sight, or remembered by the game's own map memory.
 - The session plays and tests, through the bridge. The owner is asked one thing, and only about something finished: is it pleasant to listen to.
 
 # RULES FOR THE CODE
 
-- **Close to the game.** Use what the game offers wherever it can: its screens, keys, words, lists and functions. Ask it; do not work it out again. Something of our own only where the game has nothing.
-- **As general as possible.** One rule at the place every case passes through. An exception per screen means that the rule is wrong.
-- **Modular**: one subject per file. **Driven by data**: which hook goes to which module, distances, limits and words are tables.
-- **Lean**: KISS, DRY, YAGNI. Nothing for later, nothing for show, no safety nets, no comment that repeats the code. It fails hard at the place of the fault. Only at the border with the game a fault in our Lua is reported instead of taking the game down.
+The global document's rules for code hold. Only for this project:
+
+- Only at the border with the game a fault in our Lua is reported instead of taking the game down.
+- No comment that repeats the code.
 - **One line per file of upstream's**, calling a file of ours. New files never conflict.
 - **C++ connects, Lua decides.** Wording is Lua and needs a restart, not a build.
-- **Refactor first**, in a commit of its own, then build. Existing code of ours has no protection: what breaks these rules is changed.
-- **Tests hold the rules.** Lua logic is tested in Lua, C++ only where the two meet. Tell the owner in a sentence what a new test holds; she reads no code.
-- Code or ideas from others meet the same rules, with credit (see Sources).
+- Lua logic is tested in Lua, C++ only where the two meet. Tell the owner in a sentence what a new test holds; she reads no code.
 
 # DESIGN
 
@@ -49,15 +46,15 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 - **Entering a place**: when the name of the place under her changes, that name is said once, as the side panel shows it (`ACTIVE_OVERMAP_BUFFER.ter( u.abs_omt_pos() )->get_name()`, `src/panels.cpp`). During travel it is silent; the end line names the place.
 - **Question**: what it is about, then the keys that answer, once. A direction question also names what the game marks as a target (`choose_adjacent_highlight`): "close where? closed wood door, north".
 - **State is a word.** The game's functions give word and colour together (`get_hunger_description` and its family); the colour decides whether it is worth saying. A state that turns to a worse colour is said once, unasked, in the utterance of that turn.
-- **Silence** means nothing is there. The end of a list is silent. Every key of our own answers.
-- Small letters, no words of the drawing ("MAIN MENU", "Unbound globally!"). Speech and braille get the same text. No sounds.
+- **Silence** means nothing is there. Every key of our own answers.
+- Small letters, no words of the drawing ("MAIN MENU", "Unbound globally!").
 
 # FIXED
 
 - Follow upstream's `main` to its latest commit: merge it at the start of every working session. One branch of our own, `main`.
-- NVDA only. The game runs in NVDA's sleep mode, where a key does not stop speech and NVDA's repeat does not work.
+- The game runs in NVDA's sleep mode; what works there is in `docs/bn-access-architecture.md`.
 - The tiles build, with text display as setting. Speech from the first screen, so the layer is not a mod.
-- Keys: ours are F6 (the glance at the body), F7 (repeat), F8 (detail), F9 and F11; F7 and F8 as in mata's fork. F12 is the game's debug menu; F1, F2 and F4 are the game's in a few screens (help, text from a file, the Lua console). F3, F5 and F10 are free in play. No Alt plus letter, no numpad. A new key only for what is pressed constantly; everything else is reached through the action menu.
+- Keys: ours are F6 (the glance at the body), F7 (repeat), F8 (detail), F9 and F11; F7 and F8 as in mata's fork. F12 is the game's debug menu; F1, F2 and F4 are the game's in a few screens (help, text from a file, the Lua console). F3, F5 and F10 are free in play. A new key only for what is pressed constantly; everything else is reached through the action menu.
 - Our default mod list holds only what helps a blind player.
 - Nothing is offered to upstream by Claude; they accept only what a person wrote.
 - Settled, do not propose again: speaking unasked at every step what comes into view; suppressing a repeated message by time; help that fights, eats or searches by itself.
@@ -66,7 +63,7 @@ Read when needed: `docs/bn-access-architecture.md` (where things are, traps in t
 
 In this order. A step is done when the session has done its milestone through the bridge, with our mod list and with the heavy one (see Testing). Look up in both other forks how they solved the same screen before writing it.
 
-**1. The seam and the bridge.** Upstream's branch `feat/mcp-tools` (scarf005, on `feat/engine-client`, still since 10 November 2026) is the bridge to copy: an MCP server on stdio with `bn.observe` (the screen as rows, with colours), `bn.press` (keys, answered with the screen at the next input boundary) and `bn.actions` (the bindings of the screen on top, with an `input_id` that refuses a stale key). It stands on a split of engine and client of 43,000 lines that clashes with `main` in 62 files, so build those three tools, with the same names and shapes, in files of our own on the seam and `terminal_framebuffer`. On only through an environment variable, with a user folder of its own. The game starts without a window with `SDL_VIDEO_DRIVER=offscreen` and a `--userdir` of its own, so it never takes the owner's focus; whether keys and the text screen work that way is still to be measured. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
+**1. The seam and the bridge.** Upstream's branch `feat/mcp-tools` (scarf005, on `feat/engine-client`, still since 10 November 2026) is the bridge to copy: an MCP server on stdio with `bn.observe` (the screen as rows, with colours), `bn.press` (keys, answered with the screen at the next input boundary) and `bn.actions` (the bindings of the screen on top, with an `input_id` that refuses a stale key). It stands on a split of engine and client of 43,000 lines that clashes with `main` in 62 files, so build those three tools, with the same names and shapes, in files of our own on the seam and `terminal_framebuffer`. On only through an environment variable, with a user folder of its own. The game starts without a window (`docs/bn-access-building.md`, Running the game), so it never takes the owner's focus; whether keys and the text screen work that way is still to be measured. `--seed`, `--world`, `--record` and `--replay` exist; a fault found is kept as a recording. *Milestone: the session starts a game, walks to a door, and reads back every word.*
 
 **2. One answer per key**, with repeat. In C++, so every module gains. Only the word before loading goes out at once; while loading the seam is not passed, and grzezlo needed `input_manager::pump_events` for repeat there. Nothing is composed when neither NVDA nor the bridge listens: grzezlo measured an eight-hour wait at 282 ms with speech and 143 ms without. Stopping speech that is still running matters little to the owner; it needs no measuring of its own. *Milestone: what one key causes is heard as one utterance, and the repeat key says it again.*
 
@@ -110,8 +107,6 @@ In this order. A step is done when the session has done its milestone through th
 # TESTING
 
 - The heavy mod list, because the owner plays with many mods and length is what breaks a list: `exotic_ammo`, `aftershock`, `crt_expansion`, `DinoMod`, `civilians`, `Arcana`, `MagicalNights`, from the registry mods a release bundles `Cata++` and `MST_Extra`, and from the registry by hand `fallout_combined` (Fallout New England Combined) once it loads on `main` again (`docs/bn-access-building.md`). These are the ids a mod list uses; the registry names the first two `cata` and `mst_extra`.
-- Upstream's own tests fail now and then: read which one failed first.
-- Silence: read `config/debug.log`, then put a temporary mark at each step of the chain.
 
 # SOURCES AND CREDIT
 
@@ -123,9 +118,8 @@ Everything taken over is named, with a link, in the commit, in the credits of th
 
 # WORKING HERE
 
-- Conversation in Dutch; this file, code and commits in English. Commit and push to `main` of `aradix85/Cataclysm-BN` when a step is done; say that AI helped. `upstream` is the other remote; pass `--repo` to `gh`.
+- Commit and push to `main` of `aradix85/Cataclysm-BN` when a step is done. `upstream` is the other remote, so pass `--repo aradix85/Cataclysm-BN` to every `gh` call.
 - The source settles a question, not this file. Correct this file when a name has moved.
-- No formatter over this file or `docs/bn-access-*.md`.
 - A finished step leaves the plan; what it built is described in the architecture file, once.
 
 # NOW
